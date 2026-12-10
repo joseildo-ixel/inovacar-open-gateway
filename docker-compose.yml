@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: inovacar_postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: inovacar
+      POSTGRES_PASSWORD: inovacar_secret_2026
+      POSTGRES_DB: inovacar_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: inovacar_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+volumes:
+  postgis_data:

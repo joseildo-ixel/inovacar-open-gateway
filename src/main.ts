@@ -1,0 +1,25 @@
+import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.enableCors();
+
+  const config = new DocumentBuilder()
+    .setTitle('InovaCAR Open Gateway API')
+    .setDescription(
+      'API pública granular e dicionário de dados interativo do Cadastro Ambiental Rural (CAR), em conformidade com a LGPD e padrões e-PING.',
+    )
+    .setVersion('1.0.0')
+    .build();
+
+  const document = SwaggerModule.createDocument(app, config);
+  SwaggerModule.setup('api/docs', app, document);
+
+  const port = process.env.PORT || 3000;
+  await app.listen(port);
+  console.log(`API rodando em http://localhost:${port}`);
+  console.log(`Swagger e Dicionário de Dados em http://localhost:${port}/api/docs`);
+}
+bootstrap();

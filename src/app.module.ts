@@ -1,0 +1,31 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { ServeStaticModule } from '@nestjs/serve-static';
+import { join } from 'path';
+import { Imovel } from './imovel.entity';
+import { ImoveisService } from './imoveis.service';
+import { ImoveisController } from './imoveis.controller';
+import { RedisCacheService } from './redis.service';
+
+@Module({
+  imports: [
+    ServeStaticModule.forRoot({
+      rootPath: join(process.cwd(), 'public'),
+      exclude: ['/api/{*path}'],
+    }),
+    TypeOrmModule.forRoot({
+      type: 'postgres',
+      host: process.env.DB_HOST || 'localhost',
+      port: Number(process.env.DB_PORT) || 5432,
+      username: process.env.DB_USER || 'inovacar',
+      password: process.env.DB_PASSWORD || 'inovacar_secret_2026',
+      database: process.env.DB_NAME || 'inovacar_db',
+      entities: [Imovel],
+      synchronize: true,
+    }),
+    TypeOrmModule.forFeature([Imovel]),
+  ],
+  controllers: [ImoveisController],
+  providers: [ImoveisService, RedisCacheService],
+})
+export class AppModule {}
