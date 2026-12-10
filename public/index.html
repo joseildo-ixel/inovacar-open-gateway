@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InovaCAR Open Gateway — Portal de Dados Abertos & Compliance ESG</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --border: #334155; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { background: #020617; border-bottom: 1px solid var(--border); padding: 1.25rem 2rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+    header h1 { margin: 0; font-size: 1.25rem; color: var(--accent); }
+    header span { font-size: 0.85rem; color: var(--muted); }
+    .btn { background: var(--accent); color: #022c22; border: none; padding: 0.55rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 0.9rem; }
+    .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .container { max-width: 1120px; margin: 2rem auto; padding: 0 1.5rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
+    .card h3 { margin: 0 0 0.4rem; font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .card .value { font-size: 1.8rem; font-weight: 700; color: var(--text); }
+    .badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: rgba(16, 185, 129, 0.15); color: var(--accent); }
+    .search-box { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    input, select { background: #0f172a; border: 1px solid var(--border); color: var(--text); padding: 0.6rem 0.85rem; border-radius: 6px; font-size: 0.9rem; }
+    input { flex: 1; min-width: 260px; }
+    pre { background: #020617; border: 1px solid var(--border); padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; color: #38bdf8; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 0.75rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    tr:hover { background: rgba(255,255,255,0.02); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>InovaCAR Open Gateway</h1>
+      <span>API Pública Granular, Dicionário de Dados Vivo e Validação ESG (LGPD Compliant)</span>
+    </div>
+    <div style="display:flex; gap:0.6rem;">
+      <a class="btn btn-outline" href="/api/docs" target="_blank">Swagger / OpenAPI</a>
+      <button class="btn" onclick="carregarTudo()">Atualizar Dados</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="grid" id="stats-grid">
+      <div class="card"><h3>Imóveis Indexados</h3><div class="value" id="st-total">-</div></div>
+      <div class="card"><h3>Cadastros Ativos (AT)</h3><div class="value" id="st-ativos">-</div></div>
+      <div class="card"><h3>Agricultura Familiar (&le; 4 MF)</h3><div class="value" id="st-pequenos">-</div></div>
+      <div class="card"><h3>Fonte de Resposta</h3><div class="value" style="font-size:1.2rem;margin-top:0.4rem;" id="st-cache">-</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom: 2rem;">
+      <h2 style="margin-top:0; font-size:1.1rem;">Consulta Instantânea de Compliance ESG / Crédito Verde</h2>
+      <div class="search-box">
+        <input id="cod-input" value="PE-2610004-0421D88039B34EC39046266F49BF6C97" placeholder="Digite o código CAR (ex: PE-2610004-...)" />
+        <button class="btn" onclick="consultarCompliance()">Validar Imóvel</button>
+      </div>
+      <pre id="compliance-result">Clique em "Validar Imóvel" para emitir o parecer automático de elegibilidade...</pre>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
+        <h2 style="margin:0; font-size:1.1rem;">Amostra Granular — Palmares/PE</h2>
+        <select id="filtro-pequeno" onchange="carregarImoveis()">
+          <option value="false">Todos os imóveis</option>
+          <option value="true">Somente Pequenos Produtores (&le; 4 MF)</option>
+        </select>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Código CAR</th>
+              <th>Município</th>
+              <th>Área (ha)</th>
+              <th>Mód. Fiscais</th>
+              <th>Status</th>
+              <th>Condição</th>
+            </tr>
+          </thead>
+          <tbody id="tabela-imoveis"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function carregarEstatisticas() {
+      const res = await fetch('/api/v1/estatisticas');
+      const data = await res.json();
+      document.getElementById('st-total').textContent = data.totalImoveisIndexados.toLocaleString('pt-BR');
+      document.getElementById('st-ativos').textContent = data.ativos.toLocaleString('pt-BR');
+      document.getElementById('st-pequenos').textContent = `${data.pequenosProdutoresAte4Modulos} (${data.percentualAgriculturaFamiliar}%)`;
+      document.getElementById('st-cache').innerHTML = `<span class="badge">${data.sourceCache}</span>`;
+    }
+
+    async function consultarCompliance(codigoParam) {
+      const cod = codigoParam || document.getElementById('cod-input').value.trim();
+      if (!cod) return;
+      document.getElementById('cod-input').value = cod;
+      const res = await fetch(`/api/v1/compliance/${encodeURIComponent(cod)}`);
+      const data = await res.json();
+      document.getElementById('compliance-result').textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function carregarImoveis() {
+      const pequeno = document.getElementById('filtro-pequeno').value;
+      const res = await fetch(`/api/v1/imoveis?limit=8&pequenoProdutor=${pequeno}`);
+      const json = await res.json();
+      const tbody = document.getElementById('tabela-imoveis');
+      tbody.innerHTML = json.data.map(item => `
+        <tr style="cursor:pointer;" onclick="consultarCompliance('${item.codImovel}')">
+          <td><code>${item.codImovel}</code></td>
+          <td>${item.municipio}/${item.codEstado}</td>
+          <td>${Number(item.numAreaHa).toFixed(4)}</td>
+          <td>${Number(item.modulosFiscais).toFixed(4)}</td>
+          <td><span class="badge">${item.indStatus}</span></td>
+          <td>${item.desCondicao}</td>
+        </tr>
+      `).join('');
+    }
+
+    function carregarTudo() {
+      carregarEstatisticas();
+      carregarImoveis();
+    }
+
+    carregarTudo();
+  </script>
+</body>
+</html>
