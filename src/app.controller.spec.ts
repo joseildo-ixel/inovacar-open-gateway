@@ -48,9 +48,12 @@ describe('ImoveisController (InovaCAR Open Gateway)', () => {
     expect(res.status).toBe('ok');
   });
 
-  it('deve aprovar compliance ESG para imóvel ativo com <= 4 módulos fiscais', async () => {
+  it('deve retornar parecer cadastral preliminar para imóvel ativo', async () => {
     const res = await controller.compliance('PE-2610004-0421D88039B34EC39046266F49BF6C97');
-    expect(res.parecerEsgBancario.elegivelPronafCreditoRural).toBe(true);
+    expect(res.parecerIndicativoPreliminar.cadastroAtivo).toBe(true);
     expect(res.enquadramento).toContain('Pequena Propriedade');
+    expect(res.limites).toContain('Não substitui análise de crédito bancário');
+    expect(res.fonteOficial).toBe('SICAR/SFB - Palmares/PE');
+    expect(res.dadosPessoais).toContain('não contém CPF ou nome');
   });
 });

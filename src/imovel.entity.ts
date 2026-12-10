@@ -1,6 +1,11 @@
 import { Entity, Column, PrimaryColumn, Index } from 'typeorm';
 import { ApiProperty } from '@nestjs/swagger';
 
+export interface MultiPolygonGeometry {
+  type: 'MultiPolygon';
+  coordinates: number[][][][];
+}
+
 @Entity('imoveis_car')
 export class Imovel {
   @ApiProperty({
@@ -57,4 +62,21 @@ export class Imovel {
   @ApiProperty({ description: 'Área total georreferenciada do imóvel em hectares (ha)', example: 1.2655 })
   @Column({ name: 'num_area_ha', type: 'decimal', precision: 14, scale: 4 })
   numAreaHa: number;
+
+  @ApiProperty({
+    description: 'Geometria GeoJSON do imóvel, no sistema de referência EPSG:4326',
+    type: 'object',
+    additionalProperties: true,
+    nullable: true,
+    example: { type: 'MultiPolygon', coordinates: [] },
+  })
+  @Index('IDX_imoveis_car_geom', { type: 'gist' })
+  @Column({
+    name: 'geom',
+    type: 'geometry',
+    spatialFeatureType: 'MultiPolygon',
+    srid: 4326,
+    nullable: true,
+  })
+  geom: MultiPolygonGeometry | null;
 }

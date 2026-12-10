@@ -22,4 +22,4 @@ async function bootstrap() {
   console.log(`API rodando em http://localhost:${port}`);
   console.log(`Swagger e Dicionário de Dados em http://localhost:${port}/api/docs`);
 }
-bootstrap();
+void bootstrap();
