@@ -2,28 +2,68 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { ImoveisController } from './../src/imoveis.controller';
+import { ImoveisService } from './../src/imoveis.service';
+import { PortalController } from './../src/portal.controller';
 
-describe('AppController (e2e)', () => {
+describe('InovaCAR API (e2e)', () => {
   let app: INestApplication<App>;
+  const service = {
+    obterEstatisticas: jest.fn().mockResolvedValue({ totalImoveisIndexados: 1919 }),
+    obterDicionario: jest.fn().mockReturnValue([
+      { id: 1, name_column: 'cod_imovel', type_column: 'string', description: 'Código CAR' },
+    ]),
+    listarGranular: jest.fn().mockResolvedValue({ meta: { total: 0 }, data: [] }),
+    listarPorBbox: jest.fn().mockResolvedValue({ bbox: [-35.6, -8.8, -35.5, -8.7], total: 0, data: [] }),
+    verificarComplianceCredito: jest.fn(),
+  };
 
-  beforeEach(async () => {
+  beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
+      controllers: [ImoveisController, PortalController],
+      providers: [{ provide: ImoveisService, useValue: service }],
     }).compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
   });
 
-  it('/ (GET)', () => {
+  it('GET / serves the public portal', () => {
     return request(app.getHttpServer())
       .get('/')
       .expect(200)
-      .expect('Hello World!');
+      .expect('content-type', /html/);
   });
 
-  afterEach(async () => {
+  it('GET /api/v1/health returns the gateway status', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/health')
+      .expect(200)
+      .expect(({ body }) => expect(body.status).toBe('ok'));
+  });
+
+  it('GET /api/v1/estatisticas returns the service response', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/estatisticas')
+      .expect(200)
+      .expect(({ body }) => expect(body.totalImoveisIndexados).toBe(1919));
+  });
+
+  it('GET /api/v1/dicionario returns the GeoPackage dictionary response', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/dicionario')
+      .expect(200)
+      .expect(({ body }) => expect(body[0].name_column).toBe('cod_imovel'));
+  });
+
+  it('GET /api/v1/imoveis/bbox passes the requested coordinates to the service', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/imoveis/bbox?minLon=-35.6&minLat=-8.8&maxLon=-35.5&maxLat=-8.7')
+      .expect(200)
+      .expect(({ body }) => expect(body.bbox).toEqual([-35.6, -8.8, -35.5, -8.7]));
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 });

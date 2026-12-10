@@ -5,6 +5,7 @@ import { join } from 'path';
 import { Imovel } from './imovel.entity';
 import { ImoveisService } from './imoveis.service';
 import { ImoveisController } from './imoveis.controller';
+import { PortalController } from './portal.controller';
 import { RedisCacheService } from './redis.service';
 
 @Module({
@@ -25,7 +26,7 @@ import { RedisCacheService } from './redis.service';
     }),
     TypeOrmModule.forFeature([Imovel]),
   ],
-  controllers: [ImoveisController],
+  controllers: [ImoveisController, PortalController],
   providers: [ImoveisService, RedisCacheService],
 })
 export class AppModule {}

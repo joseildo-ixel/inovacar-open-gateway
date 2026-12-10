@@ -1,15 +1,29 @@
-import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
 import csv = require('csv-parser');
+import initSqlJs = require('sql.js');
 import { Imovel } from './imovel.entity';
+import { DicionarioFieldResponseDto } from './imoveis.dto';
 import { RedisCacheService } from './redis.service';
+
+interface GeoPackageGeometry {
+  codImovel: string;
+  wkbHex: string;
+}
+
+interface GeoPackageData {
+  geometries: GeoPackageGeometry[];
+  dicionario: DicionarioFieldResponseDto[];
+  srid: number;
+}
 
 @Injectable()
 export class ImoveisService implements OnModuleInit {
   private readonly logger = new Logger(ImoveisService.name);
+  private dicionario: DicionarioFieldResponseDto[] = [];
 
   constructor(
     @InjectRepository(Imovel)
@@ -18,12 +32,93 @@ export class ImoveisService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    const geoPackage = await this.lerGeoPackage();
+    this.dicionario = geoPackage.dicionario;
+
     const count = await this.imovelRepo.count();
     if (count === 0) {
       await this.importarCsvPalmares();
     } else {
       this.logger.log(`Base CAR pronta com ${count} imóveis indexados.`);
     }
+
+    await this.importarGeometrias(geoPackage.geometries, geoPackage.srid);
+  }
+
+  private async lerGeoPackage(): Promise<GeoPackageData> {
+    const filePath = path.join(process.cwd(), 'data', 'PE_Palmares_AREA_IMOVEL-gpkg-.gpkg');
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`GeoPackage oficial não encontrado em ${filePath}`);
+    }
+
+    const SQL = await initSqlJs({
+      locateFile: (file) => path.join(path.dirname(require.resolve('sql.js')), file),
+    });
+    const database = new SQL.Database(fs.readFileSync(filePath));
+
+    try {
+      const dictionaryResult = database.exec(
+        'SELECT id, name_column, type_column, description, character_set, srid, created_date FROM DICIONARIO ORDER BY id',
+      )[0];
+      if (!dictionaryResult) {
+        throw new Error('A tabela DICIONARIO não foi encontrada no GeoPackage.');
+      }
+
+      const dicionario = dictionaryResult.values.map((row) => ({
+        id: Number(row[0]),
+        name_column: String(row[1] ?? ''),
+        type_column: String(row[2] ?? ''),
+        description: String(row[3] ?? ''),
+        character_set: String(row[4] ?? ''),
+        srid: row[5] === null ? null : Number(row[5]),
+        created_date: row[6] === null ? null : String(row[6]),
+      }));
+
+      const geometryMetadata = database.exec(
+        "SELECT srs_id FROM gpkg_geometry_columns WHERE table_name = 'AREA_IMOVEL' AND column_name = 'the_geom'",
+      )[0]?.values[0];
+      const srid = Number(geometryMetadata?.[0]);
+      if (srid !== 4326 && srid !== 4674) {
+        throw new Error(`SRID de geometria ausente ou não suportado no GeoPackage: ${srid}`);
+      }
+
+      const geometries: GeoPackageGeometry[] = [];
+      const statement = database.prepare(
+        'SELECT cod_imovel, the_geom FROM AREA_IMOVEL WHERE cod_imovel IS NOT NULL AND the_geom IS NOT NULL',
+      );
+      try {
+        while (statement.step()) {
+          const row = statement.getAsObject();
+          const geometry = row.the_geom;
+          if (typeof row.cod_imovel !== 'string' || !(geometry instanceof Uint8Array)) {
+            throw new Error('Registro inválido em AREA_IMOVEL: código ou geometria ausente.');
+          }
+          geometries.push({
+            codImovel: row.cod_imovel,
+            wkbHex: Buffer.from(this.extrairWkb(geometry)).toString('hex'),
+          });
+        }
+      } finally {
+        statement.free();
+      }
+
+      return { geometries, dicionario, srid };
+    } finally {
+      database.close();
+    }
+  }
+
+  private extrairWkb(geometry: Uint8Array): Uint8Array {
+    if (geometry.length < 8 || geometry[0] !== 0x47 || geometry[1] !== 0x50) {
+      throw new Error('Cabeçalho de geometria GeoPackage inválido.');
+    }
+    const envelopeBytes: Record<number, number> = { 0: 0, 1: 32, 2: 48, 3: 48, 4: 64 };
+    const envelopeIndicator = (geometry[3] >> 1) & 0x07;
+    const envelopeLength = envelopeBytes[envelopeIndicator];
+    if (envelopeLength === undefined || geometry.length <= 8 + envelopeLength) {
+      throw new Error(`Envelope de geometria GeoPackage inválido: ${envelopeIndicator}`);
+    }
+    return geometry.subarray(8 + envelopeLength);
   }
 
   private async importarCsvPalmares(): Promise<void> {
@@ -72,6 +167,72 @@ export class ImoveisService implements OnModuleInit {
       await this.imovelRepo.save(registros, { chunk: 500 });
     }
     this.logger.log(`Importação concluída: ${registros.length} imóveis reais de Palmares/PE carregados!`);
+  }
+
+  private async importarGeometrias(geometrias: GeoPackageGeometry[], srid: number): Promise<void> {
+    const chunkSize = 500;
+    for (let start = 0; start < geometrias.length; start += chunkSize) {
+      const chunk = geometrias.slice(start, start + chunkSize);
+      const values: string[] = [];
+      const parameters: string[] = [];
+
+      chunk.forEach((geometry, index) => {
+        const codeParameter = index * 2 + 1;
+        const wkbParameter = codeParameter + 1;
+        values.push(`($${codeParameter}, $${wkbParameter})`);
+        parameters.push(geometry.codImovel, geometry.wkbHex);
+      });
+
+      await this.imovelRepo.manager.query(
+        `UPDATE "imoveis_car" AS imovel
+         SET "geom" = ST_GeomFromWKB(decode(source.wkb_hex, 'hex'), $${parameters.length + 1}::integer)
+         FROM (VALUES ${values.join(', ')}) AS source(cod_imovel, wkb_hex)
+         WHERE imovel."cod_imovel" = source.cod_imovel AND imovel."geom" IS NULL`,
+        [...parameters, srid],
+      );
+    }
+    this.logger.log(`Geometrias PostGIS importadas/atualizadas: ${geometrias.length}.`);
+  }
+
+  obterDicionario(): DicionarioFieldResponseDto[] {
+    return this.dicionario;
+  }
+
+  async listarPorBbox(filtros: {
+    minLon?: string;
+    minLat?: string;
+    maxLon?: string;
+    maxLat?: string;
+  }) {
+    const minLon = this.parseCoordinate(filtros.minLon, 'minLon', -180, 180);
+    const minLat = this.parseCoordinate(filtros.minLat, 'minLat', -90, 90);
+    const maxLon = this.parseCoordinate(filtros.maxLon, 'maxLon', -180, 180);
+    const maxLat = this.parseCoordinate(filtros.maxLat, 'maxLat', -90, 90);
+    if (minLon >= maxLon || minLat >= maxLat) {
+      throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
+    }
+
+    const data = await this.imovelRepo
+      .createQueryBuilder('i')
+      .where(
+        'ST_Intersects(i.geom, ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, :srid))',
+        { minLon, minLat, maxLon, maxLat, srid: 4326 },
+      )
+      .orderBy('i.codImovel', 'ASC')
+      .getMany();
+
+    return { bbox: [minLon, minLat, maxLon, maxLat], total: data.length, data };
+  }
+
+  private parseCoordinate(value: string | undefined, name: string, min: number, max: number): number {
+    if (value === undefined || value.trim() === '') {
+      throw new BadRequestException(`O parâmetro ${name} é obrigatório.`);
+    }
+    const coordinate = Number(value);
+    if (!Number.isFinite(coordinate) || coordinate < min || coordinate > max) {
+      throw new BadRequestException(`O parâmetro ${name} precisa estar entre ${min} e ${max}.`);
+    }
+    return coordinate;
   }
 
   async listarGranular(filtros: {
@@ -124,7 +285,7 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async verificarComplianceCredito(codImovel: string) {
-    const cacheKey = `compliance:${codImovel.trim()}`;
+    const cacheKey = `compliance:v2:${codImovel.trim()}`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_HIT' };
@@ -135,7 +296,7 @@ export class ImoveisService implements OnModuleInit {
       throw new NotFoundException(`Imóvel CAR ${codImovel} não encontrado na base.`);
     }
 
-    const elegivelCreditoVerde = imovel.indStatus === 'AT';
+    const cadastroAtivo = imovel.indStatus === 'AT';
     const agricultorFamiliar = Number(imovel.modulosFiscais) <= 4;
 
     const result = {
@@ -146,13 +307,17 @@ export class ImoveisService implements OnModuleInit {
       enquadramento: agricultorFamiliar ? 'Pequena Propriedade (<= 4 Módulos Fiscais)' : 'Média/Grande Propriedade',
       areaHectares: Number(imovel.numAreaHa),
       modulosFiscais: Number(imovel.modulosFiscais),
-      parecerEsgBancario: {
-        elegivelPronafCreditoRural: elegivelCreditoVerde,
-        nivelRiscoAmbiental: elegivelCreditoVerde ? 'BAIXO' : 'ALTO_PENDENCIA_CADASTRAL',
-        recomendacao: elegivelCreditoVerde
-          ? 'Cadastro ativo no SICAR. Apto para prosseguir com análise de crédito rural sustentável.'
-          : 'Cadastro pendente ou suspenso. Necessária retificação via Módulo MIR antes da contratação.',
+      parecerIndicativoPreliminar: {
+        cadastroAtivo,
+        nivelRiscoCadastral: cadastroAtivo ? 'BAIXO' : 'PENDENCIA_CADASTRAL',
+        recomendacao: cadastroAtivo
+          ? 'Cadastro ativo no SICAR; consulte a instituição financeira para análise de crédito.'
+          : 'Cadastro pendente ou suspenso; verifique a situação cadastral junto ao SICAR.',
       },
+      naturezaParecer: 'Parecer indicativo preliminar de situação cadastral no SICAR.',
+      limites: 'Não substitui análise de crédito bancário nem validação de passivos de APP ou Reserva Legal.',
+      fonteOficial: 'SICAR/SFB - Palmares/PE',
+      dadosPessoais: 'A base pública não contém CPF ou nome de proprietários.',
       consultadoEm: new Date().toISOString(),
     };
 
