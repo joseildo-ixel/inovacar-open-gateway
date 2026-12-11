@@ -62,6 +62,29 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async invalidateByPrefix(prefix: string): Promise<void> {
+    if (!this.client || !this.connected) return;
+    try {
+      let cursor = '0';
+      do {
+        const [nextCursor, keys] = await this.client.scan(
+          cursor,
+          'MATCH',
+          `${prefix}*`,
+          'COUNT',
+          100,
+        );
+        cursor = nextCursor;
+        if (keys.length > 0) {
+          await this.client.unlink(...keys);
+        }
+      } while (cursor !== '0');
+    } catch {
+      this.errors += 1;
+      this.logger.warn(`Não foi possível invalidar chaves Redis com o prefixo ${prefix}.`);
+    }
+  }
+
   async ping(): Promise<boolean> {
     if (!this.client || !this.connected) return false;
     try {

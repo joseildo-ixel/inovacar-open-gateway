@@ -2,7 +2,11 @@
 
 API pública para consultas granulares dos dados abertos do Cadastro Ambiental Rural (CAR), com armazenamento espacial em PostgreSQL/PostGIS e documentação OpenAPI em `/api/docs`.
 
-O conjunto publicado neste repositório contém imóveis de **Palmares/PE**, obtidos da base pública SICAR/SFB. A base não contém CPF nem nome de proprietários. O retorno de compliance é somente um **parecer indicativo preliminar de situação cadastral no SICAR**: não substitui análise de crédito bancário nem validação de passivos de APP ou Reserva Legal.
+## Dados e origem
+
+O conjunto publicado é proveniente da **Base Pública do SICAR / Serviço Florestal Brasileiro (SFB)**, no recorte municipal de **Palmares/PE**. São dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.
+
+Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem ser associados a outras fontes. Portanto, existe risco residual de reidentificação geográfica; a ausência de titularidade e identificadores diretos não elimina a possibilidade de associação com outras fontes. O parecer cadastral e o critério fundiário são preliminares e não substituem análise jurídica, ambiental ou bancária oficial nem garantem elegibilidade ao PRONAF.
 
 ## Requisitos
 
@@ -68,8 +72,10 @@ Swagger interativo: [http://localhost:3000/api/docs](http://localhost:3000/api/d
 | `GET /api/v1/health` | Estado do serviço |
 | `GET /api/v1/estatisticas` | Indicadores agregados |
 | `GET /api/v1/dicionario` | Metadados oficiais dos campos publicados |
-| `GET /api/v1/imoveis?municipio=Palmares&status=AT&page=1&limit=20` | Consulta paginada; filtros opcionais `municipio`, `status` e `pequenoProdutor=true` |
+| `GET /api/v1/imoveis?municipio=Palmares&status=AT&page=1&limit=20` | Consulta paginada; filtros `municipio`, `status` e `pequenoProdutor=true` (até 4 MF, critério fundiário preliminar; não determina elegibilidade ao PRONAF) |
 | `GET /api/v1/imoveis/bbox?minLon=-35.9&minLat=-8.9&maxLon=-35.3&maxLat=-8.5` | Imóveis que intersectam a caixa delimitadora em longitude/latitude |
+| `GET /api/v1/imoveis/geojson` | Exportação de até 500 imóveis em GeoJSON |
+| `GET /api/v1/imoveis/csv` | Exportação de até 500 imóveis em CSV |
 | `GET /api/v1/compliance/{codImovel}` | Parecer indicativo preliminar da situação cadastral no SICAR |
 
 Exemplo de consulta espacial:
@@ -87,6 +93,21 @@ docker compose exec -T db psql -U inovacar -d inovacar_db -c \
 
 As consultas de compliance refletem somente os dados cadastrais públicos SICAR/SFB de Palmares/PE. Não constituem decisão de crédito ou validação de passivos ambientais. CPF e nome de proprietários não são disponibilizados pela base pública usada pelo projeto.
 
+## Executar a API em Docker
+
+Com PostgreSQL/PostGIS e Redis iniciados pelo Compose, construa e execute a imagem da API:
+
+```bash
+docker compose up -d
+docker build -t inovacar-open-gateway .
+docker run --rm -p 3000:3000 \
+  -e DB_HOST=host.docker.internal \
+  -e REDIS_HOST=host.docker.internal \
+  inovacar-open-gateway
+```
+
+`host.docker.internal` é usado para a API alcançar as portas publicadas pelo Compose no host (Docker Desktop). Os demais parâmetros usam os padrões de desenvolvimento do projeto; substitua credenciais e configurações antes de qualquer implantação real.
+
 ## Testes e validação
 
 Os comandos abaixo são executados localmente e também na CI:
@@ -95,11 +116,6 @@ Os comandos abaixo são executados localmente e também na CI:
 npm run lint
 npm run build
 npm test
-```
-
-Para executar também os testes e2e dedicados:
-
-```bash
 npm run test:e2e
 ```
 

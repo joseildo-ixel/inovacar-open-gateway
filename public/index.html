@@ -30,6 +30,14 @@
     th { color:var(--muted); }
     .pagination { display:flex; justify-content:flex-end; align-items:center; gap:.6rem; margin-top:.8rem; }
     .health-up { color:#34d399; } .health-down { color:#f87171; }
+    .privacy-notice { color:var(--muted); font-size:.8rem; line-height:1.5; padding:1.25rem 0 .25rem; text-align:center; }
+    .leaflet-control-pegman { position:absolute; right:10px; bottom:32px; float:none; margin:0 !important; }
+    #pegman-button { width:46px; height:46px; padding:6px; background:#fff; color:#1e293b; border:2px solid #cbd5e1; box-shadow:0 1px 5px rgba(0,0,0,.45); }
+    #pegman-button.active { background:#facc15; border-color:#eab308; }
+    #pegman-button svg { display:block; width:30px; height:30px; margin:auto; }
+    #pegman-button:focus-visible { outline:3px solid #0ea5e9; outline-offset:2px; }
+    .street-view-link { display:inline-block; margin-top:8px; padding:4px 8px; border-radius:4px; background:#facc15; color:#422006; font-weight:700; text-decoration:none; }
+    .street-view-link:hover { background:#eab308; }
   </style>
 </head>
 <body>
@@ -56,7 +64,7 @@
           <option value="">Todos os status</option><option value="AT">AT - Ativo</option><option value="PE">PE - Pendente</option><option value="SU">SU - Suspenso</option><option value="CA">CA - Cancelado</option>
         </select>
         <select id="tipoFilter" aria-label="Tipo"><option value="">Todos os tipos</option><option value="IRU">IRU</option><option value="AST">AST</option><option value="PCT">PCT</option></select>
-        <select id="produtorFilter" aria-label="Pequeno produtor"><option value="">Todos os imóveis</option><option value="true">Pequeno produtor (&le; 4 MF)</option></select>
+        <select id="produtorFilter" aria-label="Critério fundiário preliminar"><option value="">Todos os imóveis</option><option value="true">Até 4 MF (critério fundiário preliminar)</option></select>
         <input id="buscaFilter" placeholder="Buscar código CAR" />
         <button id="buscar" type="button">Buscar</button>
       </div>
@@ -75,17 +83,119 @@
         <button class="secondary" id="next" type="button">Próxima</button>
       </div>
     </section>
+    <footer class="privacy-notice">
+      Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos. Pareceres e enquadramentos por módulos fiscais têm caráter estritamente indicativo e não substituem análise jurídica, ambiental ou bancária oficial (PRONAF).
+    </footer>
   </main>
 
   <script>
     let page = 1;
     const limit = 50;
     let geoLayer = null;
-    let mapMoveTimer = null;
-    const map = L.map('map').setView([-8.683, -35.591], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
+    let pegmanActive = false;
+    let pegmanDragging = false;
+    let lastPegmanDropAt = 0;
+    const map = L.map('map').setView([-8.6833, -35.5917], 12);
+    const satelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxNativeZoom: 16,
+      maxZoom: 19,
+      attribution: 'Tiles © Esri'
+    });
+    const rotulosSatelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+      maxNativeZoom: 16,
+      maxZoom: 19
+    });
+    const sateliteHibrido = L.layerGroup([satelite, rotulosSatelite]).addTo(map);
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxNativeZoom: 18,
+      maxZoom: 19,
+      attribution: '© OpenStreetMap contributors'
+    });
+    const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+      maxNativeZoom: 15,
+      maxZoom: 19,
+      attribution: '© OpenTopoMap'
+    });
+    const googleHybrid = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+      maxNativeZoom: 19,
+      maxZoom: 20,
+      attribution: '© Google'
+    });
+
+    L.control.layers({
+      'Satélite (Híbrido)': sateliteHibrido,
+      'Google Híbrido / Satélite': googleHybrid,
+      'Mapa de Ruas': osm,
+      'Topografia / Relevo': topo
+    }, null, { position: 'topright' }).addTo(map);
+    L.control.scale({ imperial: false }).addTo(map);
+
+    function abrirStreetView(lat, lng) {
+      const url = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
+    const pegmanControl = L.Control.extend({
+      options: { position: 'bottomright' },
+      onAdd() {
+        const container = L.DomUtil.create('div', 'leaflet-control leaflet-control-pegman');
+        const button = L.DomUtil.create('button', '', container);
+        button.id = 'pegman-button';
+        button.type = 'button';
+        button.draggable = true;
+        button.title = 'Arraste para o mapa ou clique para ativar o Street View';
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-pressed', 'false');
+        button.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><circle cx="16" cy="6" r="4" fill="#facc15" stroke="#a16207" stroke-width="1"/><path d="M12 12h8l2 9h-3l1 9h-4l-1-7-1 7h-4l1-9H8l2-9z" fill="#facc15" stroke="#a16207" stroke-width="1" stroke-linejoin="round"/><path d="M11 14 7 19l2 2 5-5m7-2 4 5-2 2-5-5" fill="#facc15" stroke="#a16207" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.on(button, 'click', (event) => {
+          if (Date.now() - lastPegmanDropAt < 500) {
+            L.DomEvent.preventDefault(event);
+            return;
+          }
+          pegmanActive = !pegmanActive;
+          button.classList.toggle('active', pegmanActive);
+          button.setAttribute('aria-pressed', String(pegmanActive));
+          map.getContainer().style.cursor = pegmanActive ? 'crosshair' : '';
+          L.DomEvent.preventDefault(event);
+        });
+        L.DomEvent.on(button, 'dragstart', (event) => {
+          pegmanDragging = true;
+          map.getContainer().style.cursor = 'grabbing';
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'copy';
+            event.dataTransfer.setData('text/plain', 'street-view');
+          }
+        });
+        L.DomEvent.on(button, 'dragend', () => {
+          pegmanDragging = false;
+          map.getContainer().style.cursor = pegmanActive ? 'crosshair' : '';
+        });
+        return container;
+      }
+    });
+    new pegmanControl().addTo(map);
+
+    map.getContainer().addEventListener('dragover', (event) => {
+      if (pegmanDragging) event.preventDefault();
+    });
+    map.getContainer().addEventListener('drop', (event) => {
+      if (!pegmanDragging) return;
+      event.preventDefault();
+      const point = map.mouseEventToLatLng(event);
+      lastPegmanDropAt = Date.now();
+      abrirStreetView(point.lat, point.lng);
+    });
+    map.on('click', (event) => {
+      if (!pegmanActive) return;
+      abrirStreetView(event.latlng.lat, event.latlng.lng);
+      pegmanActive = false;
+      const button = document.getElementById('pegman-button');
+      button.classList.remove('active');
+      button.setAttribute('aria-pressed', 'false');
+      map.getContainer().style.cursor = '';
+    });
 
     function setStatus(message, isError = false) {
       const el = document.getElementById('status');
@@ -120,9 +230,82 @@
         document.getElementById('prev').disabled = page <= 1;
         document.getElementById('next').disabled = page >= data.meta.totalPages;
         renderTable(data.data || []);
+        renderMap(data.data || [], filters);
         setStatus(`${data.meta.total} registros encontrados.`);
       } catch (error) {
         setStatus('Erro de rede ao carregar imóveis: ' + error.message, true);
+      }
+    }
+
+    function mapLayerOptions() {
+      return {
+        style() {
+          return { color: '#facc15', weight: 3, fillColor: '#10b981', fillOpacity: 0.2 };
+        },
+        onEachFeature(feature, layer) {
+          const p = feature.properties || {};
+          const container = document.createElement('div');
+          const code = document.createElement('strong');
+          code.textContent = p.codImovel || '';
+          container.appendChild(code);
+          [
+            ['Município/Estado', [p.municipio, p.codEstado].filter(Boolean).join('/') || '-'],
+            ['Área (ha)', p.numAreaHa],
+            ['Módulos fiscais', p.modulosFiscais],
+            ['Tipo', p.indTipo],
+            ['Status', p.indStatus],
+            ['Condição', p.desCondicao]
+          ].forEach(([label, value]) => {
+            const row = document.createElement('div');
+            row.textContent = `${label}: ${value ?? '-'}`;
+            container.appendChild(row);
+          });
+          const streetView = document.createElement('button');
+          streetView.type = 'button';
+          streetView.className = 'street-view-link';
+          streetView.textContent = 'Abrir no Google Maps';
+          streetView.addEventListener('click', () => {
+            const center = layer.getBounds().getCenter();
+            abrirStreetView(center.lat, center.lng);
+          });
+          container.appendChild(streetView);
+          layer.bindPopup(container);
+        }
+      };
+    }
+
+    function clearMapLayer() {
+      if (geoLayer) map.removeLayer(geoLayer);
+      geoLayer = null;
+    }
+
+    function replaceMapLayer(featureCollection) {
+      clearMapLayer();
+      geoLayer = L.geoJSON(featureCollection, mapLayerOptions()).addTo(map);
+    }
+
+    function renderMap(items, filters) {
+      const hasActiveFilter = Object.values(filters).some(Boolean);
+      if (!hasActiveFilter) {
+        clearMapLayer();
+        map.setView([-8.6833, -35.5917], 12);
+        return;
+      }
+
+      const features = items
+        .filter((item) => item.geom && ['Polygon', 'MultiPolygon'].includes(item.geom.type) &&
+          Array.isArray(item.geom.coordinates) && item.geom.coordinates.length > 0)
+        .map((item) => {
+          const { geom, ...properties } = item;
+          return { type: 'Feature', geometry: geom, properties };
+        });
+
+      if (features.length > 0) {
+        replaceMapLayer({ type: 'FeatureCollection', features });
+        map.fitBounds(geoLayer.getBounds(), { padding: [30, 30], maxZoom: 16 });
+      } else {
+        clearMapLayer();
+        map.setView([-8.6833, -35.5917], 12);
       }
     }
 
@@ -139,44 +322,6 @@
         });
         tbody.appendChild(tr);
       });
-    }
-
-    async function carregarBbox() {
-      setStatus('Carregando mapa...');
-      const bounds = map.getBounds();
-      const params = new URLSearchParams({
-        minLon: String(bounds.getWest()), minLat: String(bounds.getSouth()),
-        maxLon: String(bounds.getEast()), maxLat: String(bounds.getNorth()),
-        page: '1', limit: '100'
-      });
-      try {
-        const response = await fetch('/api/v1/imoveis/bbox?' + params.toString());
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        const data = await response.json();
-        document.getElementById('cache').textContent = response.headers.get('X-Cache') || 'MISS';
-        document.getElementById('responseTime').textContent = (data.responseTimeMs ?? '-') + ' ms';
-        if (geoLayer) map.removeLayer(geoLayer);
-        geoLayer = L.geoJSON(data, {
-          style(feature) {
-            return { color: feature.properties.indStatus === 'AT' ? '#10b981' : '#f59e0b', weight: 1.5, fillOpacity:.35 };
-          },
-          onEachFeature(feature, layer) {
-            const p = feature.properties || {};
-            const container = document.createElement('div');
-            const code = document.createElement('strong');
-            code.textContent = p.codImovel || '';
-            const status = document.createElement('div');
-            status.textContent = 'Status: ' + (p.indStatus || '-');
-            const classification = document.createElement('div');
-            classification.textContent = p.classificacaoCadastral || '';
-            container.append(code, status, classification);
-            layer.bindPopup(container);
-          }
-        }).addTo(map);
-        setStatus(`${data.features ? data.features.length : 0} imóveis na área visível.`);
-      } catch (error) {
-        setStatus('Erro de rede ao carregar mapa: ' + error.message, true);
-      }
     }
 
     async function atualizarHealth() {
@@ -210,10 +355,8 @@
     document.getElementById('next').addEventListener('click', () => { page += 1; carregarImoveis(); });
     document.getElementById('exportGeo').addEventListener('click', () => exportUrl('geojson'));
     document.getElementById('exportCsv').addEventListener('click', () => exportUrl('csv'));
-    map.on('moveend', () => { clearTimeout(mapMoveTimer); mapMoveTimer = setTimeout(carregarBbox, 250); });
 
     carregarImoveis();
-    carregarBbox();
     atualizarHealth();
     setInterval(atualizarHealth, 15000);
   </script>
