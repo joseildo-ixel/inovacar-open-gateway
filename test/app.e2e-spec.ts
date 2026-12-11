@@ -28,6 +28,12 @@ describe('InovaCAR API (e2e)', () => {
       sourceCache: 'POSTGIS_DB',
       responseTimeMs: 1,
     }),
+    exportar: jest.fn().mockImplementation(({ format = 'geojson' }) => ({
+      format,
+      body: format === 'csv'
+        ? 'codImovel,codEstado\r\n'
+        : '{"type":"FeatureCollection","features":[]}',
+    })),
     verificarComplianceCredito: jest.fn(),
   };
 
@@ -74,6 +80,22 @@ describe('InovaCAR API (e2e)', () => {
       .get('/api/v1/imoveis/bbox?minLon=-35.6&minLat=-8.8&maxLon=-35.5&maxLat=-8.7')
       .expect(200)
       .expect(({ body }) => expect(body.bbox).toEqual([-35.6, -8.8, -35.5, -8.7]));
+  });
+
+  it('GET /api/v1/imoveis/geojson exports GeoJSON while retaining the legacy export route', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/imoveis/geojson')
+      .expect(200)
+      .expect('content-type', /application\/geo\+json/)
+      .expect(({ body }) => expect(body.type).toBe('FeatureCollection'));
+  });
+
+  it('GET /api/v1/imoveis/csv exports CSV', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/imoveis/csv')
+      .expect(200)
+      .expect('content-type', /text\/csv/)
+      .expect(({ text }) => expect(text).toContain('codImovel,codEstado'));
   });
 
   afterAll(async () => {

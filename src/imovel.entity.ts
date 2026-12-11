@@ -1,5 +1,5 @@
 import { Entity, Column, PrimaryColumn, Index } from 'typeorm';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export interface MultiPolygonGeometry {
   type: 'MultiPolygon';
@@ -38,12 +38,19 @@ export class Imovel {
   numRetificacoes: number;
 
   @ApiProperty({
-    description: 'Tamanho do imóvel em Módulos Fiscais (<= 4 caracteriza pequena propriedade/agricultura familiar)',
+    description: 'Tamanho do imóvel em módulos fiscais; até 4 é apenas um critério fundiário preliminar e não determina elegibilidade à agricultura familiar ou ao PRONAF.',
     example: 0.0904,
   })
   @Index()
   @Column({ name: 'modulos_fiscais', type: 'decimal', precision: 12, scale: 4 })
   modulosFiscais: number;
+
+  @ApiPropertyOptional({
+    description: 'Critério de porte fundiário preliminar; não determina elegibilidade à agricultura familiar ou ao PRONAF.',
+    enum: ['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'],
+    example: 'PEQUENA_PROPRIEDADE_ATE_4_MF',
+  })
+  classificacaoFundiaria?: 'PEQUENA_PROPRIEDADE_ATE_4_MF' | 'ACIMA_DE_4_MF';
 
   @ApiProperty({ description: 'Tipo do imóvel (IRU = Imóvel Rural, AST = Assentamento, PCT = Povos Tradicionais)', example: 'IRU' })
   @Column({ name: 'ind_tipo', length: 10 })

@@ -56,11 +56,15 @@ describe('ImoveisController (InovaCAR Open Gateway)', () => {
   it('deve retornar parecer cadastral preliminar para imóvel ativo', async () => {
     const res = await controller.compliance('PE-2610004-0421D88039B34EC39046266F49BF6C97');
     expect(res.parecerIndicativoPreliminar.cadastroAtivo).toBe(true);
-    expect(res.enquadramento).toContain('Pequena Propriedade');
-    expect(res.limites).toContain('Não substitui análise de crédito bancário');
-    expect(res.classificacaoCadastral).toBe('ATIVO_SEM_PENDENCIA_APARENTE');
+    expect(res.enquadramento).toContain('Até 4 módulos fiscais');
+    expect(res.classificacaoFundiaria).toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
+    expect(res.criterioFundiario).toContain('nem garante elegibilidade automática ao PRONAF');
+    expect(res.condicaoAnalise).toBe('Aguardando análise');
+    expect(res.limites).toContain('Não substitui análise jurídica, ambiental ou de crédito bancário');
+    expect(res.classificacaoCadastral).toBe('ATIVO_NO_SICAR');
+    expect(res.parecerIndicativoPreliminar.nivelRiscoCadastral).toBe('ATIVO_NO_SICAR');
     expect(res.fonteOficial).toBe('SICAR/MGI (Base Pública Municipal - Palmares/PE)');
     expect(res.dataCorte).toBe('2026-12');
-    expect(res.dadosPessoais).toContain('não contém CPF ou nome');
+    expect(res.dadosPessoais).toContain('sem titularidade, CPF/CNPJ ou endereço residencial');
   });
 });

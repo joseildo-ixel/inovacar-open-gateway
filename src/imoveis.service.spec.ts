@@ -15,9 +15,12 @@ describe('ImoveisService spatial data', () => {
     andWhere: jest.fn().mockReturnThis(),
     skip: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
+    addSelect: jest.fn().mockReturnThis(),
     clone: jest.fn().mockReturnThis(),
     getMany: jest.fn().mockResolvedValue([]),
     getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+    getCount: jest.fn().mockResolvedValue(0),
+    getRawAndEntities: jest.fn().mockResolvedValue({ entities: [], raw: [] }),
   };
   const repository = {
     count: jest.fn().mockResolvedValue(1),
@@ -26,6 +29,11 @@ describe('ImoveisService spatial data', () => {
     manager: { query: jest.fn().mockResolvedValue([]) },
     createQueryBuilder: jest.fn(() => queryBuilder),
   };
+  const cacheService = {
+    get: jest.fn().mockResolvedValue(null),
+    set: jest.fn().mockResolvedValue(undefined),
+    invalidateByPrefix: jest.fn().mockResolvedValue(undefined),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -33,10 +41,7 @@ describe('ImoveisService spatial data', () => {
       providers: [
         ImoveisService,
         { provide: getRepositoryToken(Imovel), useValue: repository },
-        {
-          provide: RedisCacheService,
-          useValue: { get: jest.fn().mockResolvedValue(null), set: jest.fn().mockResolvedValue(undefined) },
-        },
+        { provide: RedisCacheService, useValue: cacheService },
       ],
     }).compile();
     service = module.get(ImoveisService);
@@ -55,6 +60,7 @@ describe('ImoveisService spatial data', () => {
     expect(repository.save).toHaveBeenCalled();
     expect(service.obterDicionario()).toHaveLength(13);
     expect(repository.manager.query).toHaveBeenCalledTimes(4);
+    expect(cacheService.invalidateByPrefix.mock.calls).toContainEqual(['bbox:']);
     expect(repository.manager.query.mock.calls[0][0]).toContain('ST_GeomFromWKB');
     const importedCodes = repository.manager.query.mock.calls.flatMap((call) =>
       call[1].filter((_: unknown, index: number) => index % 2 === 0 && index < call[1].length - 1),
@@ -63,17 +69,36 @@ describe('ImoveisService spatial data', () => {
   });
 
   it('uses PostGIS intersection against an EPSG:4326 envelope', async () => {
-    await service.listarPorBbox({
+    const geometry = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+    const item = Object.assign(new Imovel(), {
+      codImovel: 'PE-TEST',
+      indStatus: 'AT',
+      desCondicao: 'Aguardando análise',
+      numAreaHa: 1,
+      modulosFiscais: 0.5,
+    });
+    queryBuilder.getCount.mockResolvedValue(1);
+    queryBuilder.getRawAndEntities.mockResolvedValue({
+      entities: [item],
+      raw: [{ geometry }],
+    });
+
+    const response = await service.listarPorBbox({
       minLon: '-35.6',
       minLat: '-8.8',
       maxLon: '-35.5',
       maxLat: '-8.7',
+      limit: 500,
     });
 
     expect(queryBuilder.where).toHaveBeenCalledWith(
       expect.stringContaining('ST_Intersects(i.geom, ST_MakeEnvelope'),
       { minLon: -35.6, minLat: -8.8, maxLon: -35.5, maxLat: -8.7, srid: 4326 },
     );
+    expect(queryBuilder.addSelect).toHaveBeenCalledWith('ST_AsGeoJSON(i.geom)::json', 'geometry');
+    expect(queryBuilder.take).toHaveBeenCalledWith(500);
+    expect(repository.manager.query).not.toHaveBeenCalled();
+    expect(response.features[0].geometry).toEqual(geometry);
   });
 
   it('rejects invalid bounding boxes before querying PostGIS', async () => {
@@ -86,5 +111,33 @@ describe('ImoveisService spatial data', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(queryBuilder.where).not.toHaveBeenCalled();
+  });
+
+  it('exports GeoJSON geometry in the limited query without issuing per-record queries', async () => {
+    const geometry = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+    const item = Object.assign(new Imovel(), {
+      codImovel: 'PE-TEST',
+      indStatus: 'AT',
+      desCondicao: 'Aguardando análise',
+      numAreaHa: 1,
+      modulosFiscais: 0.5,
+    });
+    queryBuilder.getRawAndEntities.mockResolvedValue({
+      entities: [item],
+      raw: [{ geometry }],
+    });
+
+    const result = await service.exportar({ format: 'geojson' });
+    const featureCollection = JSON.parse(result.body);
+
+    expect(queryBuilder.addSelect).toHaveBeenCalledWith('ST_AsGeoJSON(i.geom)::json', 'geometry');
+    expect(queryBuilder.take).toHaveBeenCalledWith(500);
+    expect(repository.manager.query).not.toHaveBeenCalled();
+    expect(featureCollection.features[0].geometry).toEqual(geometry);
+    expect(featureCollection.features[0].properties.classificacaoFundiaria)
+      .toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
+    expect(featureCollection.features[0].properties.classificacaoCadastral)
+      .toBe('ATIVO_NO_SICAR');
+    expect(featureCollection.features[0].properties.desCondicao).toBe('Aguardando análise');
   });
 });

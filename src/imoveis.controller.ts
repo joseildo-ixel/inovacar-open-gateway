@@ -1,6 +1,15 @@
 import { Controller, Get, Param, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiInternalServerErrorResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ImoveisService } from './imoveis.service';
 import {
   BboxResponseDto,
@@ -45,11 +54,13 @@ export class ImoveisController {
     summary: 'Consulta granular paginada de imóveis do CAR (evita download de bases estaduais completas)',
   })
   @ApiOkResponse({ type: ImoveisListResponseDto })
+  @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou paginação inválidos.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao consultar imóveis.' })
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
-  @ApiQuery({ name: 'tipo', required: false, example: 'IRU' })
+  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
   @ApiQuery({ name: 'busca', required: false, example: 'PE-2610004' })
-  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis <= 4 módulos fiscais' })
+  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 50 })
   listar(
@@ -65,6 +76,7 @@ export class ImoveisController {
   @Get('imoveis/bbox')
   @ApiOperation({ summary: 'Lista imóveis que intersectam uma caixa delimitadora em longitude/latitude' })
   @ApiOkResponse({ type: BboxResponseDto })
+  @ApiBadRequestResponse({ description: 'Parâmetros de bounding box inválidos' })
   @ApiQuery({ name: 'minLon', required: true, type: Number, example: -35.6 })
   @ApiQuery({ name: 'minLat', required: true, type: Number, example: -8.8 })
   @ApiQuery({ name: 'maxLon', required: true, type: Number, example: -35.5 })
@@ -83,16 +95,64 @@ export class ImoveisController {
 
   @Get('imoveis/export')
   @ApiOperation({ summary: 'Exportação aberta de até 500 imóveis em GeoJSON ou CSV' })
+  @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou formato inválidos.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
-  @ApiQuery({ name: 'tipo', required: false, example: 'IRU' })
-  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean })
+  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   @ApiQuery({ name: 'format', required: false, enum: ['geojson', 'csv'], example: 'geojson' })
   async export(
     @Query() query: ExportQueryDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const exportResult = await this.imoveisService.exportar(query);
+    return this.responderExport(query, query.format, response);
+  }
+
+  @Get('imoveis/geojson')
+  @ApiOperation({ summary: 'Exporta até 500 imóveis no formato GeoJSON' })
+  @ApiOkResponse({ description: 'Arquivo de exportação GeoJSON (FeatureCollection).' })
+  @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
+  @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
+  exportGeoJson(
+    @Query() query: ExportQueryDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.responderExport(query, 'geojson', response);
+  }
+
+  @Get('imoveis/csv')
+  @ApiOperation({ summary: 'Exporta até 500 imóveis no formato CSV' })
+  @ApiOkResponse({ description: 'Arquivo de exportação CSV.' })
+  @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
+  @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
+  exportCsv(
+    @Query() query: ExportQueryDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.responderExport(query, 'csv', response);
+  }
+
+  private async responderExport(
+    query: ExportQueryDto,
+    format: 'geojson' | 'csv',
+    response: Response,
+  ) {
+    const exportResult = await this.imoveisService.exportar({
+      municipio: query.municipio,
+      status: query.status,
+      tipo: query.tipo,
+      pequenoProdutor: query.pequenoProdutor,
+      format,
+    });
     if (exportResult.format === 'csv') {
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', 'attachment; filename="inovacar-export.csv"');
@@ -107,9 +167,12 @@ export class ImoveisController {
   @ApiOperation({
     summary: 'Parecer indicativo preliminar da situação cadastral do imóvel no SICAR',
     description:
-      'Não substitui análise de crédito bancário nem validação de passivos de APP ou Reserva Legal. A base pública não contém CPF ou nome de proprietários.',
+      'O limite de até 4 módulos fiscais é apenas critério fundiário preliminar associado à Lei nº 11.326/2006 e não garante elegibilidade automática ao PRONAF. Não substitui análise jurídica, ambiental ou de crédito bancário, nem valida passivos de APP ou Reserva Legal.',
   })
   @ApiOkResponse({ type: ComplianceResponseDto })
+  @ApiBadRequestResponse({ description: 'Código do imóvel inválido.' })
+  @ApiNotFoundResponse({ description: 'Imóvel não encontrado na base pública.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao consultar o parecer cadastral.' })
   @ApiParam({
     name: 'codImovel',
     example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97',

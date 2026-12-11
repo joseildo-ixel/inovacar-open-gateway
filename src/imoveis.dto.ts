@@ -29,11 +29,15 @@ export class PaginationQueryDto {
   municipio?: string;
 
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
   @IsString()
+  @IsIn(['AT', 'PE', 'SU', 'CA'])
   status?: string;
 
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
   @IsString()
+  @IsIn(['IRU', 'AST', 'PCT'])
   tipo?: string;
 
   @IsOptional()
@@ -69,7 +73,7 @@ export class BboxQueryDto {
   @Transform(toInt)
   @IsInt()
   @Min(1)
-  @Max(100)
+  @Max(500)
   limit = 50;
 }
 
@@ -79,11 +83,15 @@ export class ExportQueryDto {
   municipio?: string;
 
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
   @IsString()
+  @IsIn(['AT', 'PE', 'SU', 'CA'])
   status?: string;
 
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
   @IsString()
+  @IsIn(['IRU', 'AST', 'PCT'])
   tipo?: string;
 
   @IsOptional()
@@ -128,11 +136,11 @@ export class EstatisticasResponseDto {
   @ApiProperty({ example: 119 })
   outrosStatus: number;
 
-  @ApiProperty({ example: 1500 })
-  pequenosProdutoresAte4Modulos: number;
+  @ApiProperty({ example: 1500, description: 'Imóveis com até 4 módulos fiscais; não indica elegibilidade ao PRONAF.' })
+  imoveisAte4ModulosFiscais: number;
 
-  @ApiProperty({ example: 78.17 })
-  percentualAgriculturaFamiliar: number;
+  @ApiProperty({ example: 78.17, description: 'Percentual de imóveis com até 4 módulos fiscais; não indica elegibilidade ao PRONAF.' })
+  percentualImoveisAte4ModulosFiscais: number;
 
   @ApiPropertyOptional({ example: 'POSTGRES_DB' })
   sourceCache?: string;
@@ -151,7 +159,7 @@ export class ImoveisMetaResponseDto {
   @ApiProperty({ example: 96 })
   totalPages: number;
 
-  @ApiProperty({ example: 'A base pública não contém CPF ou nome de proprietários.' })
+  @ApiProperty({ example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.' })
   lgpdNotice: string;
 }
 
@@ -228,10 +236,10 @@ export class ParecerIndicativoResponseDto {
   @ApiProperty({ example: true })
   cadastroAtivo: boolean;
 
-  @ApiProperty({ example: 'ATIVO_SEM_PENDENCIA_APARENTE', enum: ['ATIVO_SEM_PENDENCIA_APARENTE', 'REQUER_VERIFICACAO_CADASTRAL'] })
+  @ApiProperty({ example: 'ATIVO_NO_SICAR', enum: ['ATIVO_NO_SICAR', 'REQUER_VERIFICACAO_CADASTRAL'] })
   nivelRiscoCadastral: string;
 
-  @ApiProperty({ example: 'Cadastro ativo no SICAR; consulte a instituição financeira para análise de crédito.' })
+  @ApiProperty({ example: 'Cadastro ativo no SICAR; condição informada: Aguardando análise. Consulte a instituição financeira para análise de crédito.' })
   recomendacao: string;
 }
 
@@ -248,8 +256,20 @@ export class ComplianceResponseDto {
   @ApiProperty({ example: 'Aguardando análise' })
   condicaoAnalise: string;
 
-  @ApiProperty({ example: 'Pequena Propriedade (<= 4 Módulos Fiscais)' })
+  @ApiProperty({ example: 'Até 4 módulos fiscais (critério fundiário preliminar)' })
   enquadramento: string;
+
+  @ApiProperty({
+    example: 'PEQUENA_PROPRIEDADE_ATE_4_MF',
+    enum: ['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'],
+    description: 'Critério de porte fundiário preliminar, sem determinar elegibilidade ao PRONAF.',
+  })
+  classificacaoFundiaria: string;
+
+  @ApiProperty({
+    example: 'O limite de até 4 módulos fiscais é apenas critério fundiário preliminar associado à Lei nº 11.326/2006; não comprova os demais requisitos nem garante elegibilidade automática ao PRONAF.',
+  })
+  criterioFundiario: string;
 
   @ApiProperty({ example: 1.2655 })
   areaHectares: number;
@@ -257,17 +277,17 @@ export class ComplianceResponseDto {
   @ApiProperty({ example: 0.0904 })
   modulosFiscais: number;
 
-  @ApiProperty({ example: 'ATIVO_SEM_PENDENCIA_APARENTE', enum: ['ATIVO_SEM_PENDENCIA_APARENTE', 'REQUER_VERIFICACAO_CADASTRAL'] })
+  @ApiProperty({ example: 'ATIVO_NO_SICAR', enum: ['ATIVO_NO_SICAR', 'REQUER_VERIFICACAO_CADASTRAL'] })
   classificacaoCadastral: string;
 
   @ApiProperty({ type: ParecerIndicativoResponseDto })
   parecerIndicativoPreliminar: ParecerIndicativoResponseDto;
 
-  @ApiProperty({ example: 'Parecer indicativo preliminar de situação cadastral no SICAR.' })
+  @ApiProperty({ example: 'Parecer indicativo preliminar da situação cadastral no SICAR e do critério fundiário; não representa decisão oficial.' })
   naturezaParecer: string;
 
   @ApiProperty({
-    example: 'Não substitui análise de crédito bancário nem validação de passivos de APP ou Reserva Legal.',
+    example: 'O limite de até 4 módulos fiscais é apenas critério fundiário preliminar associado à Lei nº 11.326/2006; não comprova os demais requisitos nem garante elegibilidade automática ao PRONAF. Não substitui análise jurídica, ambiental ou de crédito bancário, nem valida passivos de APP ou Reserva Legal.',
   })
   limites: string;
 
@@ -283,7 +303,7 @@ export class ComplianceResponseDto {
   @ApiProperty({ example: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.' })
   nota: string;
 
-  @ApiProperty({ example: 'A base pública não contém CPF ou nome de proprietários.' })
+  @ApiProperty({ example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.' })
   dadosPessoais: string;
 
   @ApiProperty({ example: '2026-12-10T23:21:07.622Z' })

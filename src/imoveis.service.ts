@@ -20,6 +20,11 @@ interface GeoPackageData {
   srid: number;
 }
 
+type ClassificacaoFundiaria = 'PEQUENA_PROPRIEDADE_ATE_4_MF' | 'ACIMA_DE_4_MF';
+
+const classificarFundiariamente = (modulosFiscais: number): ClassificacaoFundiaria =>
+  modulosFiscais <= 4 ? 'PEQUENA_PROPRIEDADE_ATE_4_MF' : 'ACIMA_DE_4_MF';
+
 @Injectable()
 export class ImoveisService implements OnModuleInit {
   private readonly logger = new Logger(ImoveisService.name);
@@ -183,13 +188,21 @@ export class ImoveisService implements OnModuleInit {
         parameters.push(geometry.codImovel, geometry.wkbHex);
       });
 
+      const geometryExpression = srid === 4674
+        ? 'ST_Transform(ST_SetSRID(ST_GeomFromWKB(decode(source.wkb_hex, \'hex\')), 4674), 4326)'
+        : `ST_GeomFromWKB(decode(source.wkb_hex, 'hex'), $${parameters.length + 1}::integer)`;
+      const queryParameters = srid === 4674 ? parameters : [...parameters, srid];
+
       await this.imovelRepo.manager.query(
         `UPDATE "imoveis_car" AS imovel
-         SET "geom" = ST_GeomFromWKB(decode(source.wkb_hex, 'hex'), $${parameters.length + 1}::integer)
+         SET "geom" = ${geometryExpression}
          FROM (VALUES ${values.join(', ')}) AS source(cod_imovel, wkb_hex)
          WHERE imovel."cod_imovel" = source.cod_imovel AND imovel."geom" IS NULL`,
-        [...parameters, srid],
+        queryParameters,
       );
+    }
+    for (const prefix of ['bbox:', 'imoveis:', 'estatisticas:', 'compliance:']) {
+      await this.cache.invalidateByPrefix(prefix);
     }
     this.logger.log(`Geometrias PostGIS importadas/atualizadas: ${geometrias.length}.`);
   }
@@ -216,7 +229,7 @@ export class ImoveisService implements OnModuleInit {
     }
 
     const page = Math.min(10000, Math.max(1, Number(filtros.page) || 1));
-    const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
+    const limit = Math.min(500, Math.max(1, Number(filtros.limit) || 50));
     const cacheKey = `bbox:${minLon}:${minLat}:${maxLon}:${maxLat}:${page}:${limit}`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
@@ -231,43 +244,34 @@ export class ImoveisService implements OnModuleInit {
       )
       .orderBy('i.codImovel', 'ASC');
 
-    const [items, total] = await qb
+    const total = await qb.clone().getCount();
+    const { entities: items, raw } = await qb
       .clone()
+      .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
       .skip((page - 1) * limit)
       .take(limit)
-      .getManyAndCount();
+      .getRawAndEntities();
 
-    const features = await Promise.all(items.map(async (item) => {
-      const raw = await this.imovelRepo.manager.query(
-        'SELECT ST_AsGeoJSON(i.geom, 15, 0)::text AS geojson FROM "imoveis_car" i WHERE i.cod_imovel = $1',
-        [item.codImovel],
-      );
-      let geometry = null;
-      try {
-        geometry = raw[0]?.geojson ? JSON.parse(raw[0].geojson) : item.geom;
-      } catch {
-        geometry = item.geom;
-      }
-      return {
-        type: 'Feature',
-        geometry,
-        properties: {
-          codImovel: item.codImovel,
-          codEstado: item.codEstado,
-          municipio: item.municipio,
-          datCriacao: item.datCriacao,
-          datAtualizacao: item.datAtualizacao,
-          numRetificacoes: item.numRetificacoes,
-          modulosFiscais: Number(item.modulosFiscais),
-          indTipo: item.indTipo,
-          desCondicao: item.desCondicao,
-          indStatus: item.indStatus,
-          numAreaHa: Number(item.numAreaHa),
-          classificacaoCadastral: item.indStatus === 'AT'
-            ? 'ATIVO_SEM_PENDENCIA_APARENTE'
-            : 'REQUER_VERIFICACAO_CADASTRAL',
-        },
-      };
+    const features = items.map((item, index) => ({
+      type: 'Feature',
+      geometry: raw[index]?.geometry ?? null,
+      properties: {
+        codImovel: item.codImovel,
+        codEstado: item.codEstado,
+        municipio: item.municipio,
+        datCriacao: item.datCriacao,
+        datAtualizacao: item.datAtualizacao,
+        numRetificacoes: item.numRetificacoes,
+        modulosFiscais: Number(item.modulosFiscais),
+        indTipo: item.indTipo,
+        desCondicao: item.desCondicao,
+        indStatus: item.indStatus,
+        numAreaHa: Number(item.numAreaHa),
+        classificacaoFundiaria: classificarFundiariamente(Number(item.modulosFiscais)),
+        classificacaoCadastral: item.indStatus === 'AT'
+          ? 'ATIVO_NO_SICAR'
+          : 'REQUER_VERIFICACAO_CADASTRAL',
+      },
     }));
 
     const response = {
@@ -343,9 +347,11 @@ export class ImoveisService implements OnModuleInit {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
-        lgpdNotice: 'Dados pessoais de proprietários anonimizados conforme Lei nº 13.709/2018 (LGPD).',
+        lgpdNotice: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
       },
-      data: items,
+      data: items.map((item) => Object.assign(new Imovel(), item, {
+        classificacaoFundiaria: classificarFundiariamente(Number(item.modulosFiscais)),
+      })),
       fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
       dataCorte: '2026-12',
       nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
@@ -368,35 +374,41 @@ export class ImoveisService implements OnModuleInit {
     }
 
     const cadastroAtivo = imovel.indStatus === 'AT';
-    const agricultorFamiliar = Number(imovel.modulosFiscais) <= 4;
+    const classificacaoFundiaria = classificarFundiariamente(Number(imovel.modulosFiscais));
+    const criterioFundiario =
+      'O limite de até 4 módulos fiscais é apenas critério fundiário preliminar associado à Lei nº 11.326/2006; não comprova os demais requisitos nem garante elegibilidade automática ao PRONAF.';
 
     const result = {
       codImovel: imovel.codImovel,
       municipio: `${imovel.municipio}/${imovel.codEstado}`,
       statusCadastral: imovel.indStatus,
       condicaoAnalise: imovel.desCondicao,
-      enquadramento: agricultorFamiliar ? 'Pequena Propriedade (<= 4 Módulos Fiscais)' : 'Média/Grande Propriedade',
+      enquadramento: classificacaoFundiaria === 'PEQUENA_PROPRIEDADE_ATE_4_MF'
+        ? 'Até 4 módulos fiscais (critério fundiário preliminar)'
+        : 'Acima de 4 módulos fiscais',
+      classificacaoFundiaria,
+      criterioFundiario,
       areaHectares: Number(imovel.numAreaHa),
       modulosFiscais: Number(imovel.modulosFiscais),
       classificacaoCadastral: imovel.indStatus === 'AT'
-        ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+        ? 'ATIVO_NO_SICAR'
         : 'REQUER_VERIFICACAO_CADASTRAL',
       parecerIndicativoPreliminar: {
         cadastroAtivo,
         nivelRiscoCadastral: imovel.indStatus === 'AT'
-          ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+          ? 'ATIVO_NO_SICAR'
           : 'REQUER_VERIFICACAO_CADASTRAL',
         recomendacao: cadastroAtivo
-          ? 'Cadastro ativo no SICAR; consulte a instituição financeira para análise de crédito.'
+          ? `Cadastro ativo no SICAR; condição informada: ${imovel.desCondicao}. Consulte a instituição financeira para análise de crédito.`
           : 'Cadastro pendente ou suspenso; verifique a situação cadastral junto ao SICAR.',
       },
-      naturezaParecer: 'Parecer indicativo preliminar de situação cadastral no SICAR.',
-      limites: 'Não substitui análise de crédito bancário nem validação de passivos de APP ou Reserva Legal.',
+      naturezaParecer: 'Parecer indicativo preliminar da situação cadastral no SICAR e do critério fundiário; não representa decisão oficial.',
+      limites: `${criterioFundiario} Não substitui análise jurídica, ambiental ou de crédito bancário, nem valida passivos de APP ou Reserva Legal.`,
       fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
       fonteOficial: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
       dataCorte: '2026-12',
-      nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
-      dadosPessoais: 'A base pública não contém CPF ou nome de proprietários.',
+      nota: criterioFundiario,
+      dadosPessoais: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
       consultadoEm: new Date().toISOString(),
     };
 
@@ -447,12 +459,13 @@ export class ImoveisService implements OnModuleInit {
       qb.andWhere('i.modulosFiscais <= :maxModulos', { maxModulos: 4 });
     }
 
-    const items = await qb.orderBy('i.codImovel', 'ASC').take(500).getMany();
+    qb.orderBy('i.codImovel', 'ASC').take(500);
     if (filtros.format === 'csv') {
+      const items = await qb.getMany();
       const headers = [
         'codImovel', 'codEstado', 'municipio', 'datCriacao', 'datAtualizacao',
         'numRetificacoes', 'modulosFiscais', 'indTipo', 'desCondicao',
-        'indStatus', 'numAreaHa', 'classificacaoCadastral',
+        'indStatus', 'numAreaHa', 'classificacaoFundiaria', 'classificacaoCadastral',
       ];
       const escapeCsv = (value: unknown) => {
         let text = '';
@@ -476,41 +489,35 @@ export class ImoveisService implements OnModuleInit {
         item.desCondicao,
         item.indStatus,
         Number(item.numAreaHa),
+        classificarFundiariamente(Number(item.modulosFiscais)),
         item.indStatus === 'AT'
-          ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+          ? 'ATIVO_NO_SICAR'
           : 'REQUER_VERIFICACAO_CADASTRAL',
       ].map(escapeCsv).join(','));
       return { format: 'csv', body: `${headers.join(',')}\r\n${rows.join('\r\n')}` };
     }
 
-    const features = await Promise.all(items.map(async (item) => {
-      const raw = await this.imovelRepo.manager.query(
-        'SELECT ST_AsGeoJSON(i.geom, 15, 0)::text AS geojson FROM "imoveis_car" i WHERE i.cod_imovel = $1',
-        [item.codImovel],
-      );
-      let geometry = null;
-      try {
-        geometry = raw[0]?.geojson ? JSON.parse(raw[0].geojson) : item.geom;
-      } catch {
-        geometry = item.geom;
-      }
-      return {
+    const { entities, raw } = await qb
+      .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
+      .getRawAndEntities();
+    const features = entities.map((item, index) => ({
         type: 'Feature',
-        geometry,
+        geometry: raw[index]?.geometry ?? null,
         properties: {
           codImovel: item.codImovel,
           municipio: item.municipio,
           codEstado: item.codEstado,
           indStatus: item.indStatus,
           indTipo: item.indTipo,
+          desCondicao: item.desCondicao,
           numAreaHa: Number(item.numAreaHa),
           modulosFiscais: Number(item.modulosFiscais),
+          classificacaoFundiaria: classificarFundiariamente(Number(item.modulosFiscais)),
           classificacaoCadastral: item.indStatus === 'AT'
-            ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+            ? 'ATIVO_NO_SICAR'
             : 'REQUER_VERIFICACAO_CADASTRAL',
         },
-      };
-    }));
+      }));
 
     return {
       format: 'geojson',
@@ -545,8 +552,8 @@ export class ImoveisService implements OnModuleInit {
       ativos: ativos,
       pendentes: pendentes,
       outrosStatus: total - ativos - pendentes,
-      pequenosProdutoresAte4Modulos: pequenos,
-      percentualAgriculturaFamiliar: total > 0 ? Number(((pequenos / total) * 100).toFixed(2)) : 0,
+      imoveisAte4ModulosFiscais: pequenos,
+      percentualImoveisAte4ModulosFiscais: total > 0 ? Number(((pequenos / total) * 100).toFixed(2)) : 0,
     };
 
     await this.cache.set(cacheKey, stats, 300);
