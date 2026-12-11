@@ -203,7 +203,10 @@ export class ImoveisService implements OnModuleInit {
     minLat?: string;
     maxLon?: string;
     maxLat?: string;
+    page?: number;
+    limit?: number;
   }) {
+    const startedAt = Date.now();
     const minLon = this.parseCoordinate(filtros.minLon, 'minLon', -180, 180);
     const minLat = this.parseCoordinate(filtros.minLat, 'minLat', -90, 90);
     const maxLon = this.parseCoordinate(filtros.maxLon, 'maxLon', -180, 180);
@@ -212,16 +215,72 @@ export class ImoveisService implements OnModuleInit {
       throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
     }
 
-    const data = await this.imovelRepo
-      .createQueryBuilder('i')
+    const page = Math.min(10000, Math.max(1, Number(filtros.page) || 1));
+    const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
+    const cacheKey = `bbox:${minLon}:${minLat}:${maxLon}:${maxLat}:${page}:${limit}`;
+    const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      return { ...cached, sourceCache: 'REDIS_CACHE', responseTimeMs: Date.now() - startedAt };
+    }
+
+    const qb = this.imovelRepo.createQueryBuilder('i');
+    qb
       .where(
         'ST_Intersects(i.geom, ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, :srid))',
         { minLon, minLat, maxLon, maxLat, srid: 4326 },
       )
-      .orderBy('i.codImovel', 'ASC')
-      .getMany();
+      .orderBy('i.codImovel', 'ASC');
 
-    return { bbox: [minLon, minLat, maxLon, maxLat], total: data.length, data };
+    const [items, total] = await qb
+      .clone()
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    const features = await Promise.all(items.map(async (item) => {
+      const raw = await this.imovelRepo.manager.query(
+        'SELECT ST_AsGeoJSON(i.geom, 15, 0)::text AS geojson FROM "imoveis_car" i WHERE i.cod_imovel = $1',
+        [item.codImovel],
+      );
+      let geometry = null;
+      try {
+        geometry = raw[0]?.geojson ? JSON.parse(raw[0].geojson) : item.geom;
+      } catch {
+        geometry = item.geom;
+      }
+      return {
+        type: 'Feature',
+        geometry,
+        properties: {
+          codImovel: item.codImovel,
+          codEstado: item.codEstado,
+          municipio: item.municipio,
+          datCriacao: item.datCriacao,
+          datAtualizacao: item.datAtualizacao,
+          numRetificacoes: item.numRetificacoes,
+          modulosFiscais: Number(item.modulosFiscais),
+          indTipo: item.indTipo,
+          desCondicao: item.desCondicao,
+          indStatus: item.indStatus,
+          numAreaHa: Number(item.numAreaHa),
+          classificacaoCadastral: item.indStatus === 'AT'
+            ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+            : 'REQUER_VERIFICACAO_CADASTRAL',
+        },
+      };
+    }));
+
+    const response = {
+      type: 'FeatureCollection',
+      bbox: [minLon, minLat, maxLon, maxLat],
+      features,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
+      dataCorte: '2026-12',
+      nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
+    };
+    await this.cache.set(cacheKey, response, 120);
+    return { ...response, sourceCache: 'POSTGIS_DB', responseTimeMs: Date.now() - startedAt };
   }
 
   private parseCoordinate(value: string | undefined, name: string, min: number, max: number): number {
@@ -238,17 +297,20 @@ export class ImoveisService implements OnModuleInit {
   async listarGranular(filtros: {
     municipio?: string;
     status?: string;
+    tipo?: string;
+    busca?: string;
     pequenoProdutor?: boolean;
     page?: number;
     limit?: number;
   }) {
-    const page = Math.max(1, Number(filtros.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 20));
-    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || 'all'}:${Boolean(filtros.pequenoProdutor)}:${page}:${limit}`;
+    const startedAt = Date.now();
+    const page = Math.min(10000, Math.max(1, Number(filtros.page) || 1));
+    const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
+    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || 'all'}:${filtros.tipo || 'all'}:${filtros.busca || 'all'}:${Boolean(filtros.pequenoProdutor)}:${page}:${limit}`;
 
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
-      return { ...cached, sourceCache: 'REDIS_HIT' };
+      return { ...cached, sourceCache: 'REDIS_CACHE', responseTimeMs: Date.now() - startedAt };
     }
 
     const qb = this.imovelRepo.createQueryBuilder('i');
@@ -258,6 +320,12 @@ export class ImoveisService implements OnModuleInit {
     }
     if (filtros.status) {
       qb.andWhere('i.indStatus = :status', { status: filtros.status.toUpperCase() });
+    }
+    if (filtros.tipo) {
+      qb.andWhere('i.indTipo = :tipo', { tipo: filtros.tipo.toUpperCase() });
+    }
+    if (filtros.busca) {
+      qb.andWhere('LOWER(i.codImovel) LIKE LOWER(:busca)', { busca: `%${filtros.busca}%` });
     }
     if (filtros.pequenoProdutor) {
       qb.andWhere('i.modulosFiscais <= :maxModulos', { maxModulos: 4 });
@@ -278,17 +346,20 @@ export class ImoveisService implements OnModuleInit {
         lgpdNotice: 'Dados pessoais de proprietários anonimizados conforme Lei nº 13.709/2018 (LGPD).',
       },
       data: items,
+      fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
+      dataCorte: '2026-12',
+      nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
     };
 
     await this.cache.set(cacheKey, response, 120);
-    return { ...response, sourceCache: 'POSTGRES_DB' };
+    return { ...response, sourceCache: 'POSTGIS_DB', responseTimeMs: Date.now() - startedAt };
   }
 
   async verificarComplianceCredito(codImovel: string) {
     const cacheKey = `compliance:v2:${codImovel.trim()}`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
-      return { ...cached, sourceCache: 'REDIS_HIT' };
+      return { ...cached, sourceCache: 'REDIS_CACHE' };
     }
 
     const imovel = await this.imovelRepo.findOne({ where: { codImovel: codImovel.trim() } });
@@ -307,29 +378,158 @@ export class ImoveisService implements OnModuleInit {
       enquadramento: agricultorFamiliar ? 'Pequena Propriedade (<= 4 Módulos Fiscais)' : 'Média/Grande Propriedade',
       areaHectares: Number(imovel.numAreaHa),
       modulosFiscais: Number(imovel.modulosFiscais),
+      classificacaoCadastral: imovel.indStatus === 'AT'
+        ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+        : 'REQUER_VERIFICACAO_CADASTRAL',
       parecerIndicativoPreliminar: {
         cadastroAtivo,
-        nivelRiscoCadastral: cadastroAtivo ? 'BAIXO' : 'PENDENCIA_CADASTRAL',
+        nivelRiscoCadastral: imovel.indStatus === 'AT'
+          ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+          : 'REQUER_VERIFICACAO_CADASTRAL',
         recomendacao: cadastroAtivo
           ? 'Cadastro ativo no SICAR; consulte a instituição financeira para análise de crédito.'
           : 'Cadastro pendente ou suspenso; verifique a situação cadastral junto ao SICAR.',
       },
       naturezaParecer: 'Parecer indicativo preliminar de situação cadastral no SICAR.',
       limites: 'Não substitui análise de crédito bancário nem validação de passivos de APP ou Reserva Legal.',
-      fonteOficial: 'SICAR/SFB - Palmares/PE',
+      fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
+      fonteOficial: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
+      dataCorte: '2026-12',
+      nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
       dadosPessoais: 'A base pública não contém CPF ou nome de proprietários.',
       consultadoEm: new Date().toISOString(),
     };
 
     await this.cache.set(cacheKey, result, 300);
-    return { ...result, sourceCache: 'POSTGRES_DB' };
+    return { ...result, sourceCache: 'POSTGIS_DB' };
+  }
+
+  async obterHealth() {
+    let database: 'up' | 'down' = 'down';
+    try {
+      await this.imovelRepo.query('SELECT 1');
+      database = 'up';
+    } catch (error) {
+      this.logger.error('Health check do PostgreSQL falhou.', error instanceof Error ? error.stack : undefined);
+    }
+
+    const redisUp = typeof this.cache.ping === 'function' ? await this.cache.ping() : false;
+    return {
+      status: database === 'up' && redisUp ? 'ok' : 'degraded',
+      service: 'InovaCAR Open Gateway',
+      timestamp: new Date().toISOString(),
+      database,
+      redis: redisUp ? 'up' : 'degraded',
+      cacheStats: typeof this.cache.getStats === 'function'
+        ? this.cache.getStats()
+        : { hits: 0, misses: 0, errors: 0 },
+    };
+  }
+
+  async exportar(filtros: {
+    municipio?: string;
+    status?: string;
+    tipo?: string;
+    pequenoProdutor?: boolean;
+    format?: 'geojson' | 'csv';
+  }): Promise<{ format: 'geojson' | 'csv'; body: string }> {
+    const qb = this.imovelRepo.createQueryBuilder('i');
+    if (filtros.municipio) {
+      qb.andWhere('LOWER(i.municipio) = LOWER(:municipio)', { municipio: filtros.municipio });
+    }
+    if (filtros.status) {
+      qb.andWhere('i.indStatus = :status', { status: filtros.status.toUpperCase() });
+    }
+    if (filtros.tipo) {
+      qb.andWhere('i.indTipo = :tipo', { tipo: filtros.tipo.toUpperCase() });
+    }
+    if (filtros.pequenoProdutor) {
+      qb.andWhere('i.modulosFiscais <= :maxModulos', { maxModulos: 4 });
+    }
+
+    const items = await qb.orderBy('i.codImovel', 'ASC').take(500).getMany();
+    if (filtros.format === 'csv') {
+      const headers = [
+        'codImovel', 'codEstado', 'municipio', 'datCriacao', 'datAtualizacao',
+        'numRetificacoes', 'modulosFiscais', 'indTipo', 'desCondicao',
+        'indStatus', 'numAreaHa', 'classificacaoCadastral',
+      ];
+      const escapeCsv = (value: unknown) => {
+        let text = '';
+        if (typeof value === 'string') text = value;
+        else if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+          text = `${value}`;
+        } else if (typeof value === 'object' && value !== null) {
+          text = JSON.stringify(value) ?? '';
+        }
+        return `"${text.replace(/"/g, '""')}"`;
+      };
+      const rows = items.map((item) => [
+        item.codImovel,
+        item.codEstado,
+        item.municipio,
+        item.datCriacao,
+        item.datAtualizacao,
+        item.numRetificacoes,
+        Number(item.modulosFiscais),
+        item.indTipo,
+        item.desCondicao,
+        item.indStatus,
+        Number(item.numAreaHa),
+        item.indStatus === 'AT'
+          ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+          : 'REQUER_VERIFICACAO_CADASTRAL',
+      ].map(escapeCsv).join(','));
+      return { format: 'csv', body: `${headers.join(',')}\r\n${rows.join('\r\n')}` };
+    }
+
+    const features = await Promise.all(items.map(async (item) => {
+      const raw = await this.imovelRepo.manager.query(
+        'SELECT ST_AsGeoJSON(i.geom, 15, 0)::text AS geojson FROM "imoveis_car" i WHERE i.cod_imovel = $1',
+        [item.codImovel],
+      );
+      let geometry = null;
+      try {
+        geometry = raw[0]?.geojson ? JSON.parse(raw[0].geojson) : item.geom;
+      } catch {
+        geometry = item.geom;
+      }
+      return {
+        type: 'Feature',
+        geometry,
+        properties: {
+          codImovel: item.codImovel,
+          municipio: item.municipio,
+          codEstado: item.codEstado,
+          indStatus: item.indStatus,
+          indTipo: item.indTipo,
+          numAreaHa: Number(item.numAreaHa),
+          modulosFiscais: Number(item.modulosFiscais),
+          classificacaoCadastral: item.indStatus === 'AT'
+            ? 'ATIVO_SEM_PENDENCIA_APARENTE'
+            : 'REQUER_VERIFICACAO_CADASTRAL',
+        },
+      };
+    }));
+
+    return {
+      format: 'geojson',
+      body: JSON.stringify({
+        type: 'FeatureCollection',
+        features,
+        meta: { total: features.length, limit: 500 },
+        fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
+        dataCorte: '2026-12',
+        nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
+      }),
+    };
   }
 
   async obterEstatisticas() {
     const cacheKey = 'estatisticas:geral';
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
-      return { ...cached, sourceCache: 'REDIS_HIT' };
+      return { ...cached, sourceCache: 'REDIS_CACHE' };
     }
 
     const total = await this.imovelRepo.count();
@@ -350,6 +550,6 @@ export class ImoveisService implements OnModuleInit {
     };
 
     await this.cache.set(cacheKey, stats, 300);
-    return { ...stats, sourceCache: 'POSTGRES_DB' };
+    return { ...stats, sourceCache: 'POSTGIS_DB' };
   }
 }
