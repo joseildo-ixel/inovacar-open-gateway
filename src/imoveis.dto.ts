@@ -1,5 +1,99 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Imovel } from './imovel.entity';
+
+const toInt = ({ value }: { value: unknown }) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : value;
+};
+
+export class PaginationQueryDto {
+  @IsOptional()
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  page = 1;
+
+  @IsOptional()
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 50;
+
+  @IsOptional()
+  @IsString()
+  municipio?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsOptional()
+  @IsString()
+  tipo?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  pequenoProdutor?: boolean;
+
+  @IsOptional()
+  @IsString()
+  busca?: string;
+}
+
+export class BboxQueryDto {
+  @IsString()
+  minLon: string;
+
+  @IsString()
+  minLat: string;
+
+  @IsString()
+  maxLon: string;
+
+  @IsString()
+  maxLat: string;
+
+  @IsOptional()
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  page = 1;
+
+  @IsOptional()
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 50;
+}
+
+export class ExportQueryDto {
+  @IsOptional()
+  @IsString()
+  municipio?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @IsOptional()
+  @IsString()
+  tipo?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  pequenoProdutor?: boolean;
+
+  @IsOptional()
+  @IsIn(['geojson', 'csv'])
+  format: 'geojson' | 'csv' = 'geojson';
+}
 
 export class HealthResponseDto {
   @ApiProperty({ example: 'ok' })
@@ -10,6 +104,15 @@ export class HealthResponseDto {
 
   @ApiProperty({ example: '2026-12-10T23:21:07.622Z' })
   timestamp: string;
+
+  @ApiProperty({ example: 'up', enum: ['up', 'down'] })
+  database: 'up' | 'down';
+
+  @ApiProperty({ example: 'up', enum: ['up', 'degraded'] })
+  redis: 'up' | 'degraded';
+
+  @ApiProperty({ example: { hits: 0, misses: 0, errors: 0 } })
+  cacheStats: { hits: number; misses: number; errors: number };
 }
 
 export class EstatisticasResponseDto {
@@ -59,19 +162,43 @@ export class ImoveisListResponseDto {
   @ApiProperty({ type: () => Imovel, isArray: true })
   data: Imovel[];
 
-  @ApiPropertyOptional({ example: 'POSTGRES_DB' })
+  @ApiPropertyOptional({ example: 'POSTGIS_DB' })
   sourceCache?: string;
+
+  @ApiPropertyOptional({ example: 12 })
+  responseTimeMs?: number;
+
+  @ApiPropertyOptional({ example: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)' })
+  fonte?: string;
+
+  @ApiPropertyOptional({ example: '2026-12' })
+  dataCorte?: string;
+
+  @ApiPropertyOptional({ example: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.' })
+  nota?: string;
 }
 
 export class BboxResponseDto {
   @ApiProperty({ example: [ -35.6, -8.8, -35.5, -8.7 ], type: [Number] })
   bbox: number[];
 
-  @ApiProperty({ example: 12 })
-  total: number;
+  @ApiProperty({ example: 'FeatureCollection' })
+  type: 'FeatureCollection';
 
-  @ApiProperty({ type: () => Imovel, isArray: true })
-  data: Imovel[];
+  @ApiProperty({ isArray: true, type: Object })
+  features: object[];
+
+  @ApiProperty({ example: { total: 12, page: 1, limit: 50, totalPages: 1 } })
+  meta: { total: number; page: number; limit: number; totalPages: number };
+
+  @ApiProperty({ example: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)' })
+  fonte: string;
+
+  @ApiProperty({ example: '2026-12' })
+  dataCorte: string;
+
+  @ApiProperty({ example: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.' })
+  nota: string;
 }
 
 export class DicionarioFieldResponseDto {
@@ -101,7 +228,7 @@ export class ParecerIndicativoResponseDto {
   @ApiProperty({ example: true })
   cadastroAtivo: boolean;
 
-  @ApiProperty({ example: 'BAIXO' })
+  @ApiProperty({ example: 'ATIVO_SEM_PENDENCIA_APARENTE', enum: ['ATIVO_SEM_PENDENCIA_APARENTE', 'REQUER_VERIFICACAO_CADASTRAL'] })
   nivelRiscoCadastral: string;
 
   @ApiProperty({ example: 'Cadastro ativo no SICAR; consulte a instituição financeira para análise de crédito.' })
@@ -130,6 +257,9 @@ export class ComplianceResponseDto {
   @ApiProperty({ example: 0.0904 })
   modulosFiscais: number;
 
+  @ApiProperty({ example: 'ATIVO_SEM_PENDENCIA_APARENTE', enum: ['ATIVO_SEM_PENDENCIA_APARENTE', 'REQUER_VERIFICACAO_CADASTRAL'] })
+  classificacaoCadastral: string;
+
   @ApiProperty({ type: ParecerIndicativoResponseDto })
   parecerIndicativoPreliminar: ParecerIndicativoResponseDto;
 
@@ -141,8 +271,17 @@ export class ComplianceResponseDto {
   })
   limites: string;
 
-  @ApiProperty({ example: 'SICAR/SFB - Palmares/PE' })
+  @ApiProperty({ example: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)' })
+  fonte: string;
+
+  @ApiProperty({ example: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)' })
   fonteOficial: string;
+
+  @ApiProperty({ example: '2026-12' })
+  dataCorte: string;
+
+  @ApiProperty({ example: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.' })
+  nota: string;
 
   @ApiProperty({ example: 'A base pública não contém CPF ou nome de proprietários.' })
   dadosPessoais: string;

@@ -13,8 +13,21 @@ describe('InovaCAR API (e2e)', () => {
     obterDicionario: jest.fn().mockReturnValue([
       { id: 1, name_column: 'cod_imovel', type_column: 'string', description: 'Código CAR' },
     ]),
-    listarGranular: jest.fn().mockResolvedValue({ meta: { total: 0 }, data: [] }),
-    listarPorBbox: jest.fn().mockResolvedValue({ bbox: [-35.6, -8.8, -35.5, -8.7], total: 0, data: [] }),
+    obterHealth: jest.fn().mockResolvedValue({
+      status: 'ok',
+      database: 'up',
+      redis: 'up',
+      cacheStats: { hits: 0, misses: 0, errors: 0 },
+    }),
+    listarGranular: jest.fn().mockResolvedValue({ meta: { total: 0 }, data: [], sourceCache: 'POSTGIS_DB', responseTimeMs: 1 }),
+    listarPorBbox: jest.fn().mockResolvedValue({
+      type: 'FeatureCollection',
+      bbox: [-35.6, -8.8, -35.5, -8.7],
+      features: [],
+      meta: { total: 0, page: 1, limit: 50, totalPages: 0 },
+      sourceCache: 'POSTGIS_DB',
+      responseTimeMs: 1,
+    }),
     verificarComplianceCredito: jest.fn(),
   };
 

@@ -1,4 +1,5 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ImoveisService } from './imoveis.service';
 import {
@@ -6,8 +7,11 @@ import {
   ComplianceResponseDto,
   DicionarioFieldResponseDto,
   EstatisticasResponseDto,
+  BboxQueryDto,
+  ExportQueryDto,
   HealthResponseDto,
   ImoveisListResponseDto,
+  PaginationQueryDto,
 } from './imoveis.dto';
 
 @ApiTags('CAR Open Gateway (Dados Abertos & Compliance)')
@@ -18,8 +22,8 @@ export class ImoveisController {
   @Get('health')
   @ApiOperation({ summary: 'Verifica disponibilidade do gateway e conexão com o banco' })
   @ApiOkResponse({ type: HealthResponseDto })
-  health() {
-    return { status: 'ok', service: 'InovaCAR Open Gateway', timestamp: new Date().toISOString() };
+  async health() {
+    return this.imoveisService.obterHealth();
   }
 
   @Get('estatisticas')
@@ -43,22 +47,18 @@ export class ImoveisController {
   @ApiOkResponse({ type: ImoveisListResponseDto })
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'tipo', required: false, example: 'IRU' })
+  @ApiQuery({ name: 'busca', required: false, example: 'PE-2610004' })
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis <= 4 módulos fiscais' })
   @ApiQuery({ name: 'page', required: false, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, example: 10 })
+  @ApiQuery({ name: 'limit', required: false, example: 50 })
   listar(
-    @Query('municipio') municipio?: string,
-    @Query('status') status?: string,
-    @Query('pequenoProdutor') pequenoProdutor?: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
+    @Query() query: PaginationQueryDto,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.imoveisService.listarGranular({
-      municipio,
-      status,
-      pequenoProdutor: pequenoProdutor === 'true',
-      page,
-      limit,
+    return this.imoveisService.listarGranular(query).then((result) => {
+      response.setHeader('X-Cache', result.sourceCache === 'REDIS_CACHE' ? 'HIT' : 'MISS');
+      return result;
     });
   }
 
@@ -69,13 +69,38 @@ export class ImoveisController {
   @ApiQuery({ name: 'minLat', required: true, type: Number, example: -8.8 })
   @ApiQuery({ name: 'maxLon', required: true, type: Number, example: -35.5 })
   @ApiQuery({ name: 'maxLat', required: true, type: Number, example: -8.7 })
+  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 50 })
   bbox(
-    @Query('minLon') minLon?: string,
-    @Query('minLat') minLat?: string,
-    @Query('maxLon') maxLon?: string,
-    @Query('maxLat') maxLat?: string,
+    @Query() query: BboxQueryDto,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.imoveisService.listarPorBbox({ minLon, minLat, maxLon, maxLat });
+    return this.imoveisService.listarPorBbox(query).then((result) => {
+      response.setHeader('X-Cache', result.sourceCache === 'REDIS_CACHE' ? 'HIT' : 'MISS');
+      return result;
+    });
+  }
+
+  @Get('imoveis/export')
+  @ApiOperation({ summary: 'Exportação aberta de até 500 imóveis em GeoJSON ou CSV' })
+  @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'tipo', required: false, example: 'IRU' })
+  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean })
+  @ApiQuery({ name: 'format', required: false, enum: ['geojson', 'csv'], example: 'geojson' })
+  async export(
+    @Query() query: ExportQueryDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const exportResult = await this.imoveisService.exportar(query);
+    if (exportResult.format === 'csv') {
+      response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      response.setHeader('Content-Disposition', 'attachment; filename="inovacar-export.csv"');
+      return exportResult.body;
+    }
+    response.setHeader('Content-Type', 'application/geo+json');
+    response.setHeader('Content-Disposition', 'attachment; filename="inovacar-export.geojson"');
+    return exportResult.body;
   }
 
   @Get('compliance/:codImovel')

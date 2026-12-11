@@ -6,6 +6,9 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisCacheService.name);
   private client: Redis | null = null;
   private connected = false;
+  private hits = 0;
+  private misses = 0;
+  private errors = 0;
 
   onModuleInit() {
     try {
@@ -23,6 +26,7 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
 
       this.client.on('error', () => {
         this.connected = false;
+        this.errors += 1;
       });
     } catch {
       this.logger.warn('Redis indisponível; operando diretamente via PostgreSQL.');
@@ -30,11 +34,21 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
   }
 
   async get<T>(key: string): Promise<T | null> {
-    if (!this.client || !this.connected) return null;
+    if (!this.client || !this.connected) {
+      this.misses += 1;
+      return null;
+    }
     try {
       const data = await this.client.get(key);
-      return data ? (JSON.parse(data) as T) : null;
+      if (!data) {
+        this.misses += 1;
+        return null;
+      }
+      this.hits += 1;
+      return JSON.parse(data) as T;
     } catch {
+      this.errors += 1;
+      this.misses += 1;
       return null;
     }
   }
@@ -44,8 +58,22 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.client.set(key, JSON.stringify(value), 'EX', ttlSeconds);
     } catch {
-      // ignora falha silenciosa de cache
+      this.errors += 1;
     }
+  }
+
+  async ping(): Promise<boolean> {
+    if (!this.client || !this.connected) return false;
+    try {
+      return (await this.client.ping()) === 'PONG';
+    } catch {
+      this.errors += 1;
+      return false;
+    }
+  }
+
+  getStats(): { hits: number; misses: number; errors: number } {
+    return { hits: this.hits, misses: this.misses, errors: this.errors };
   }
 
   async onModuleDestroy() {

@@ -3,129 +3,219 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>InovaCAR Open Gateway — Portal de Dados Abertos & Compliance ESG</title>
+  <title>InovaCAR Open Gateway</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <style>
-    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #10b981; --border: #334155; }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
-    header { background: #020617; border-bottom: 1px solid var(--border); padding: 1.25rem 2rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
-    header h1 { margin: 0; font-size: 1.25rem; color: var(--accent); }
-    header span { font-size: 0.85rem; color: var(--muted); }
-    .btn { background: var(--accent); color: #022c22; border: none; padding: 0.55rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 0.9rem; }
-    .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
-    .container { max-width: 1120px; margin: 2rem auto; padding: 0 1.5rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
-    .card h3 { margin: 0 0 0.4rem; font-size: 0.85rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .card .value { font-size: 1.8rem; font-weight: 700; color: var(--text); }
-    .badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: rgba(16, 185, 129, 0.15); color: var(--accent); }
-    .search-box { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
-    input, select { background: #0f172a; border: 1px solid var(--border); color: var(--text); padding: 0.6rem 0.85rem; border-radius: 6px; font-size: 0.9rem; }
-    input { flex: 1; min-width: 260px; }
-    pre { background: #020617; border: 1px solid var(--border); padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; color: #38bdf8; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { text-align: left; padding: 0.75rem; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; }
-    tr:hover { background: rgba(255,255,255,0.02); }
+    :root { --bg:#0f172a; --card:#1e293b; --text:#f8fafc; --muted:#94a3b8; --accent:#10b981; --border:#334155; --amber:#f59e0b; --danger:#ef4444; }
+    * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); }
+    header { padding:1.1rem 2rem; background:#020617; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.8rem; }
+    h1 { margin:0; color:var(--accent); font-size:1.25rem; }
+    .container { max-width:1180px; margin:1.5rem auto; padding:0 1.25rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.75rem; margin-bottom:1rem; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:1rem; }
+    .card h3 { margin:0 0 .4rem; color:var(--muted); text-transform:uppercase; font-size:.75rem; }
+    .value { font-size:1.35rem; font-weight:700; }
+    .filters { display:flex; gap:.6rem; flex-wrap:wrap; margin-bottom:.8rem; }
+    input,select { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:.55rem .7rem; }
+    input { min-width:220px; }
+    button,a.btn { border:0; border-radius:6px; background:var(--accent); color:#052e24; padding:.55rem .85rem; font-weight:700; cursor:pointer; text-decoration:none; }
+    button.secondary { background:transparent; color:var(--text); border:1px solid var(--border); }
+    #map { height:430px; border:1px solid var(--border); border-radius:10px; margin-bottom:1rem; background:#020617; }
+    #status { min-height:1.5rem; color:var(--muted); }
+    #status.error { color:#fca5a5; }
+    table { width:100%; border-collapse:collapse; font-size:.85rem; }
+    th,td { text-align:left; padding:.65rem; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); }
+    .pagination { display:flex; justify-content:flex-end; align-items:center; gap:.6rem; margin-top:.8rem; }
+    .health-up { color:#34d399; } .health-down { color:#f87171; }
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <h1>InovaCAR Open Gateway</h1>
-      <span>API Pública Granular, Dicionário de Dados Vivo e Validação ESG (LGPD Compliant)</span>
-    </div>
-    <div style="display:flex; gap:0.6rem;">
-      <a class="btn btn-outline" href="/api/docs" target="_blank">Swagger / OpenAPI</a>
-      <button class="btn" onclick="carregarTudo()">Atualizar Dados</button>
+    <div><h1>InovaCAR Open Gateway</h1><div style="color:#94a3b8;font-size:.82rem">Dados abertos cadastrais — Palmares/PE</div></div>
+    <div class="filters">
+      <a class="btn" href="/api/docs" target="_blank">Swagger</a>
+      <button id="exportGeo" type="button">Exportar GeoJSON</button>
+      <button id="exportCsv" type="button">Exportar CSV</button>
     </div>
   </header>
 
-  <div class="container">
-    <div class="grid" id="stats-grid">
-      <div class="card"><h3>Imóveis Indexados</h3><div class="value" id="st-total">-</div></div>
-      <div class="card"><h3>Cadastros Ativos (AT)</h3><div class="value" id="st-ativos">-</div></div>
-      <div class="card"><h3>Agricultura Familiar (&le; 4 MF)</h3><div class="value" id="st-pequenos">-</div></div>
-      <div class="card"><h3>Fonte de Resposta</h3><div class="value" style="font-size:1.2rem;margin-top:0.4rem;" id="st-cache">-</div></div>
-    </div>
+  <main class="container">
+    <section class="grid" aria-label="Telemetria">
+      <div class="card"><h3>X-Cache</h3><div class="value" id="cache">-</div></div>
+      <div class="card"><h3>Tempo de resposta</h3><div class="value" id="responseTime">- ms</div></div>
+      <div class="card"><h3>Health PostgreSQL / Redis</h3><div class="value" id="health">-</div></div>
+      <div class="card"><h3>Cache Redis</h3><div class="value" id="cacheStats">0 / 0 / 0</div></div>
+    </section>
 
-    <div class="card" style="margin-bottom: 2rem;">
-      <h2 style="margin-top:0; font-size:1.1rem;">Consulta Instantânea de Compliance ESG / Crédito Verde</h2>
-      <div class="search-box">
-        <input id="cod-input" value="PE-2610004-0421D88039B34EC39046266F49BF6C97" placeholder="Digite o código CAR (ex: PE-2610004-...)" />
-        <button class="btn" onclick="consultarCompliance()">Validar Imóvel</button>
-      </div>
-      <pre id="compliance-result">Clique em "Validar Imóvel" para emitir o parecer automático de elegibilidade...</pre>
-    </div>
-
-    <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
-        <h2 style="margin:0; font-size:1.1rem;">Amostra Granular — Palmares/PE</h2>
-        <select id="filtro-pequeno" onchange="carregarImoveis()">
-          <option value="false">Todos os imóveis</option>
-          <option value="true">Somente Pequenos Produtores (&le; 4 MF)</option>
+    <section class="card" style="margin-bottom:1rem">
+      <div class="filters">
+        <select id="statusFilter" aria-label="Status cadastral">
+          <option value="">Todos os status</option><option value="AT">AT - Ativo</option><option value="PE">PE - Pendente</option><option value="SU">SU - Suspenso</option><option value="CA">CA - Cancelado</option>
         </select>
+        <select id="tipoFilter" aria-label="Tipo"><option value="">Todos os tipos</option><option value="IRU">IRU</option><option value="AST">AST</option><option value="PCT">PCT</option></select>
+        <select id="produtorFilter" aria-label="Pequeno produtor"><option value="">Todos os imóveis</option><option value="true">Pequeno produtor (&le; 4 MF)</option></select>
+        <input id="buscaFilter" placeholder="Buscar código CAR" />
+        <button id="buscar" type="button">Buscar</button>
       </div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Código CAR</th>
-              <th>Município</th>
-              <th>Área (ha)</th>
-              <th>Mód. Fiscais</th>
-              <th>Status</th>
-              <th>Condição</th>
-            </tr>
-          </thead>
-          <tbody id="tabela-imoveis"></tbody>
-        </table>
+      <div id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <div id="map"></div>
+
+    <section class="card">
+      <div style="overflow-x:auto">
+        <table><thead><tr><th>Código CAR</th><th>Município</th><th>Área (ha)</th><th>MF</th><th>Status</th><th>Condição</th></tr></thead><tbody id="tbody"></tbody></table>
       </div>
-    </div>
-  </div>
+      <div class="pagination">
+        <button class="secondary" id="prev" type="button">Anterior</button>
+        <span id="pageInfo">Página 1</span>
+        <button class="secondary" id="next" type="button">Próxima</button>
+      </div>
+    </section>
+  </main>
 
   <script>
-    async function carregarEstatisticas() {
-      const res = await fetch('/api/v1/estatisticas');
-      const data = await res.json();
-      document.getElementById('st-total').textContent = data.totalImoveisIndexados.toLocaleString('pt-BR');
-      document.getElementById('st-ativos').textContent = data.ativos.toLocaleString('pt-BR');
-      document.getElementById('st-pequenos').textContent = `${data.pequenosProdutoresAte4Modulos} (${data.percentualAgriculturaFamiliar}%)`;
-      document.getElementById('st-cache').innerHTML = `<span class="badge">${data.sourceCache}</span>`;
+    let page = 1;
+    const limit = 50;
+    let geoLayer = null;
+    let mapMoveTimer = null;
+    const map = L.map('map').setView([-8.683, -35.591], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    function setStatus(message, isError = false) {
+      const el = document.getElementById('status');
+      el.textContent = message;
+      el.className = isError ? 'error' : '';
     }
 
-    async function consultarCompliance(codigoParam) {
-      const cod = codigoParam || document.getElementById('cod-input').value.trim();
-      if (!cod) return;
-      document.getElementById('cod-input').value = cod;
-      const res = await fetch(`/api/v1/compliance/${encodeURIComponent(cod)}`);
-      const data = await res.json();
-      document.getElementById('compliance-result').textContent = JSON.stringify(data, null, 2);
+    function getFilters() {
+      return {
+        status: document.getElementById('statusFilter').value,
+        tipo: document.getElementById('tipoFilter').value,
+        pequenoProdutor: document.getElementById('produtorFilter').value,
+        busca: document.getElementById('buscaFilter').value.trim()
+      };
     }
 
     async function carregarImoveis() {
-      const pequeno = document.getElementById('filtro-pequeno').value;
-      const res = await fetch(`/api/v1/imoveis?limit=8&pequenoProdutor=${pequeno}`);
-      const json = await res.json();
-      const tbody = document.getElementById('tabela-imoveis');
-      tbody.innerHTML = json.data.map(item => `
-        <tr style="cursor:pointer;" onclick="consultarCompliance('${item.codImovel}')">
-          <td><code>${item.codImovel}</code></td>
-          <td>${item.municipio}/${item.codEstado}</td>
-          <td>${Number(item.numAreaHa).toFixed(4)}</td>
-          <td>${Number(item.modulosFiscais).toFixed(4)}</td>
-          <td><span class="badge">${item.indStatus}</span></td>
-          <td>${item.desCondicao}</td>
-        </tr>
-      `).join('');
+      setStatus('Carregando imóveis...');
+      const filters = getFilters();
+      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+      if (filters.status) params.set('status', filters.status);
+      if (filters.tipo) params.set('tipo', filters.tipo);
+      if (filters.pequenoProdutor) params.set('pequenoProdutor', filters.pequenoProdutor);
+      if (filters.busca) params.set('busca', filters.busca);
+      try {
+        const response = await fetch('/api/v1/imoveis?' + params.toString());
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        document.getElementById('cache').textContent = response.headers.get('X-Cache') || 'MISS';
+        document.getElementById('responseTime').textContent = (data.responseTimeMs ?? '-') + ' ms';
+        document.getElementById('pageInfo').textContent = `Página ${data.meta.page} de ${data.meta.totalPages}`;
+        document.getElementById('prev').disabled = page <= 1;
+        document.getElementById('next').disabled = page >= data.meta.totalPages;
+        renderTable(data.data || []);
+        setStatus(`${data.meta.total} registros encontrados.`);
+      } catch (error) {
+        setStatus('Erro de rede ao carregar imóveis: ' + error.message, true);
+      }
     }
 
-    function carregarTudo() {
-      carregarEstatisticas();
-      carregarImoveis();
+    function renderTable(items) {
+      const tbody = document.getElementById('tbody');
+      tbody.replaceChildren();
+      items.forEach((item) => {
+        const tr = document.createElement('tr');
+        const values = [item.codImovel, item.municipio + '/' + item.codEstado, Number(item.numAreaHa).toFixed(4), Number(item.modulosFiscais).toFixed(4), item.indStatus, item.desCondicao];
+        values.forEach((value) => {
+          const td = document.createElement('td');
+          td.textContent = String(value ?? '');
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
     }
 
-    carregarTudo();
+    async function carregarBbox() {
+      setStatus('Carregando mapa...');
+      const bounds = map.getBounds();
+      const params = new URLSearchParams({
+        minLon: String(bounds.getWest()), minLat: String(bounds.getSouth()),
+        maxLon: String(bounds.getEast()), maxLat: String(bounds.getNorth()),
+        page: '1', limit: '100'
+      });
+      try {
+        const response = await fetch('/api/v1/imoveis/bbox?' + params.toString());
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        document.getElementById('cache').textContent = response.headers.get('X-Cache') || 'MISS';
+        document.getElementById('responseTime').textContent = (data.responseTimeMs ?? '-') + ' ms';
+        if (geoLayer) map.removeLayer(geoLayer);
+        geoLayer = L.geoJSON(data, {
+          style(feature) {
+            return { color: feature.properties.indStatus === 'AT' ? '#10b981' : '#f59e0b', weight: 1.5, fillOpacity:.35 };
+          },
+          onEachFeature(feature, layer) {
+            const p = feature.properties || {};
+            const container = document.createElement('div');
+            const code = document.createElement('strong');
+            code.textContent = p.codImovel || '';
+            const status = document.createElement('div');
+            status.textContent = 'Status: ' + (p.indStatus || '-');
+            const classification = document.createElement('div');
+            classification.textContent = p.classificacaoCadastral || '';
+            container.append(code, status, classification);
+            layer.bindPopup(container);
+          }
+        }).addTo(map);
+        setStatus(`${data.features ? data.features.length : 0} imóveis na área visível.`);
+      } catch (error) {
+        setStatus('Erro de rede ao carregar mapa: ' + error.message, true);
+      }
+    }
+
+    async function atualizarHealth() {
+      try {
+        const res = await fetch('/api/v1/health');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const el = document.getElementById('health');
+        el.textContent = `DB ${data.database} / Redis ${data.redis}`;
+        el.className = 'value ' + (data.database === 'up' && data.redis === 'up' ? 'health-up' : 'health-down');
+        const stats = data.cacheStats || {};
+        document.getElementById('cacheStats').textContent = `${stats.hits || 0} / ${stats.misses || 0} / ${stats.errors || 0}`;
+      } catch (_) {
+        const el = document.getElementById('health');
+        el.textContent = 'DB down / Redis degraded';
+        el.className = 'value health-down';
+      }
+    }
+
+    function exportUrl(format) {
+      const filters = getFilters();
+      const params = new URLSearchParams({ format });
+      if (filters.status) params.set('status', filters.status);
+      if (filters.tipo) params.set('tipo', filters.tipo);
+      if (filters.pequenoProdutor) params.set('pequenoProdutor', filters.pequenoProdutor);
+      window.location.href = '/api/v1/imoveis/export?' + params.toString();
+    }
+
+    document.getElementById('buscar').addEventListener('click', () => { page = 1; carregarImoveis(); });
+    document.getElementById('prev').addEventListener('click', () => { if (page > 1) { page -= 1; carregarImoveis(); } });
+    document.getElementById('next').addEventListener('click', () => { page += 1; carregarImoveis(); });
+    document.getElementById('exportGeo').addEventListener('click', () => exportUrl('geojson'));
+    document.getElementById('exportCsv').addEventListener('click', () => exportUrl('csv'));
+    map.on('moveend', () => { clearTimeout(mapMoveTimer); mapMoveTimer = setTimeout(carregarBbox, 250); });
+
+    carregarImoveis();
+    carregarBbox();
+    atualizarHealth();
+    setInterval(atualizarHealth, 15000);
   </script>
 </body>
 </html>

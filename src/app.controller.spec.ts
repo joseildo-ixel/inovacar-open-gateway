@@ -28,6 +28,7 @@ describe('ImoveisController (InovaCAR Open Gateway)', () => {
           useValue: {
             count: jest.fn().mockResolvedValue(1919),
             findOne: jest.fn().mockResolvedValue(mockImovelAtivo),
+            query: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
           },
         },
         {
@@ -35,6 +36,8 @@ describe('ImoveisController (InovaCAR Open Gateway)', () => {
           useValue: {
             get: jest.fn().mockResolvedValue(null),
             set: jest.fn().mockResolvedValue(undefined),
+            ping: jest.fn().mockResolvedValue(true),
+            getStats: jest.fn().mockReturnValue({ hits: 0, misses: 0, errors: 0 }),
           },
         },
       ],
@@ -43,9 +46,11 @@ describe('ImoveisController (InovaCAR Open Gateway)', () => {
     controller = module.get<ImoveisController>(ImoveisController);
   });
 
-  it('deve retornar health check ativo', () => {
-    const res = controller.health();
+  it('deve retornar health check ativo', async () => {
+    const res = await controller.health();
     expect(res.status).toBe('ok');
+    expect(res.database).toBe('up');
+    expect(res.redis).toBe('up');
   });
 
   it('deve retornar parecer cadastral preliminar para imóvel ativo', async () => {
@@ -53,7 +58,9 @@ describe('ImoveisController (InovaCAR Open Gateway)', () => {
     expect(res.parecerIndicativoPreliminar.cadastroAtivo).toBe(true);
     expect(res.enquadramento).toContain('Pequena Propriedade');
     expect(res.limites).toContain('Não substitui análise de crédito bancário');
-    expect(res.fonteOficial).toBe('SICAR/SFB - Palmares/PE');
+    expect(res.classificacaoCadastral).toBe('ATIVO_SEM_PENDENCIA_APARENTE');
+    expect(res.fonteOficial).toBe('SICAR/MGI (Base Pública Municipal - Palmares/PE)');
+    expect(res.dataCorte).toBe('2026-12');
     expect(res.dadosPessoais).toContain('não contém CPF ou nome');
   });
 });
