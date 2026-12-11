@@ -1,5 +1,9 @@
 # InovaCAR Open Gateway — Desafio 3
 
+## Resumo Executivo
+
+**Problema:** acessar dados espaciais do CAR/SICAR de forma granular exige lidar com bases extensas e ferramentas especializadas. **Solução:** este gateway oferece consultas por imóvel, filtros, recortes espaciais e parecer cadastral indicativo por uma API pública. **Impacto:** Palmares/PE, com 1.919 imóveis, funciona como piloto escalável para demonstrar acesso direto aos dados do Desafio 3 do InovaCAR.
+
 API pública para consultas granulares dos dados abertos do Cadastro Ambiental Rural (CAR), com armazenamento espacial em PostgreSQL/PostGIS e documentação OpenAPI em `/api/docs`.
 
 ## Dados e origem
@@ -28,31 +32,25 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    docker compose ps
    ```
 
-3. Configure as variáveis de ambiente conforme necessário. Os valores abaixo são os padrões do projeto e correspondem ao `docker-compose.yml`:
+3. Crie seu arquivo local de configuração a partir do exemplo:
 
-   | Variável | Padrão | Uso |
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   Revise os valores de banco de dados para corresponder ao serviço PostgreSQL em uso. O exemplo contém valores ilustrativos; não compartilhe nem publique seu `.env`.
+
+   | Variável | Valor ilustrativo | Uso |
    | --- | --- | --- |
    | `PORT` | `3000` | Porta HTTP da API |
    | `DB_HOST` | `localhost` | Host PostgreSQL |
    | `DB_PORT` | `5432` | Porta PostgreSQL |
-   | `DB_USER` | `inovacar` | Usuário PostgreSQL |
-   | `DB_PASSWORD` | `inovacar_secret_2026` | Senha PostgreSQL |
-   | `DB_NAME` | `inovacar_db` | Banco PostgreSQL |
+   | `DB_USER` | `postgres` | Usuário PostgreSQL |
+   | `DB_PASSWORD` | `alterar_senha_local` | Senha PostgreSQL; substitua por uma senha local |
+   | `DB_NAME` | `inovacar` | Banco PostgreSQL |
    | `REDIS_HOST` | `localhost` | Host Redis |
    | `REDIS_PORT` | `6379` | Porta Redis |
-
-   Em PowerShell, para substituir valores localmente:
-
-   ```powershell
-   $env:DB_HOST = "localhost"
-   $env:DB_PORT = "5432"
-   $env:DB_USER = "inovacar"
-   $env:DB_PASSWORD = "inovacar_secret_2026"
-   $env:DB_NAME = "inovacar_db"
-   $env:REDIS_HOST = "localhost"
-   $env:REDIS_PORT = "6379"
-   $env:PORT = "3000"
-   ```
+   | `CORS_ORIGIN` | `*` | Origem permitida pelo CORS |
 
 4. Inicie a API:
 
@@ -82,6 +80,78 @@ Exemplo de consulta espacial:
 
 ```bash
 curl "http://localhost:3000/api/v1/imoveis/bbox?minLon=-35.9&minLat=-8.9&maxLon=-35.3&maxLat=-8.5"
+```
+
+Exemplos de resposta para o mesmo imóvel público de Palmares. O campo `geom` foi omitido da listagem para manter o exemplo compacto; tempos, timestamp e origem do cache variam entre consultas.
+
+```bash
+curl "http://localhost:3000/api/v1/imoveis?busca=PE-2610004-0421D88039B34EC39046266F49BF6C97&page=1&limit=1"
+```
+
+```json
+{
+  "meta": {
+    "total": 1,
+    "page": 1,
+    "limit": 1,
+    "totalPages": 1,
+    "lgpdNotice": "Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos."
+  },
+  "data": [
+    {
+      "codImovel": "PE-2610004-0421D88039B34EC39046266F49BF6C97",
+      "codEstado": "PE",
+      "municipio": "Palmares",
+      "datCriacao": "2019-10-10",
+      "datAtualizacao": "2026-04-17",
+      "numRetificacoes": 0,
+      "modulosFiscais": 0.0904,
+      "classificacaoFundiaria": "PEQUENA_PROPRIEDADE_ATE_4_MF",
+      "indTipo": "IRU",
+      "desCondicao": "Aguardando análise",
+      "indStatus": "AT",
+      "numAreaHa": 1.2655
+    }
+  ],
+  "sourceCache": "POSTGIS_DB",
+  "responseTimeMs": 12,
+  "fonte": "SICAR/MGI (Base Pública Municipal - Palmares/PE)",
+  "dataCorte": "2026-12",
+  "nota": "Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial."
+}
+```
+
+```bash
+curl "http://localhost:3000/api/v1/compliance/PE-2610004-0421D88039B34EC39046266F49BF6C97"
+```
+
+```json
+{
+  "codImovel": "PE-2610004-0421D88039B34EC39046266F49BF6C97",
+  "municipio": "Palmares/PE",
+  "statusCadastral": "AT",
+  "condicaoAnalise": "Aguardando análise",
+  "enquadramento": "Até 4 módulos fiscais (critério fundiário preliminar)",
+  "classificacaoFundiaria": "PEQUENA_PROPRIEDADE_ATE_4_MF",
+  "criterioFundiario": "O limite de até 4 módulos fiscais é apenas critério fundiário preliminar associado à Lei nº 11.326/2006; não comprova os demais requisitos nem garante elegibilidade automática ao PRONAF.",
+  "areaHectares": 1.2655,
+  "modulosFiscais": 0.0904,
+  "classificacaoCadastral": "ATIVO_NO_SICAR",
+  "parecerIndicativoPreliminar": {
+    "cadastroAtivo": true,
+    "nivelRiscoCadastral": "ATIVO_NO_SICAR",
+    "recomendacao": "Cadastro ativo no SICAR; condição informada: Aguardando análise. Consulte a instituição financeira para análise de crédito."
+  },
+  "naturezaParecer": "Parecer indicativo preliminar da situação cadastral no SICAR e do critério fundiário; não representa decisão oficial.",
+  "limites": "O limite de até 4 módulos fiscais é apenas critério fundiário preliminar associado à Lei nº 11.326/2006; não comprova os demais requisitos nem garante elegibilidade automática ao PRONAF. Não substitui análise jurídica, ambiental ou de crédito bancário, nem valida passivos de APP ou Reserva Legal.",
+  "fonte": "SICAR/MGI (Base Pública Municipal - Palmares/PE)",
+  "fonteOficial": "SICAR/MGI (Base Pública Municipal - Palmares/PE)",
+  "dataCorte": "2026-12",
+  "nota": "O limite de até 4 módulos fiscais é apenas critério fundiário preliminar associado à Lei nº 11.326/2006; não comprova os demais requisitos nem garante elegibilidade automática ao PRONAF.",
+  "dadosPessoais": "Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.",
+  "consultadoEm": "2026-12-11T12:00:00.000Z",
+  "sourceCache": "POSTGIS_DB"
+}
 ```
 
 O endpoint espacial usa `ST_Intersects` com `ST_MakeEnvelope` em EPSG:4326. Para validar diretamente no PostGIS:
