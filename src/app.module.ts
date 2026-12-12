@@ -21,6 +21,9 @@ import { RedisCacheService } from './redis.service';
       username: process.env.DB_USER || 'inovacar',
       password: process.env.DB_PASSWORD || 'inovacar_secret_2026',
       database: process.env.DB_NAME || 'inovacar_db',
+      ssl: process.env.NODE_ENV === 'production' || process.env.DB_SSL === 'true'
+        ? { rejectUnauthorized: false }
+        : false,
       entities: [Imovel],
       synchronize: true,
     }),
