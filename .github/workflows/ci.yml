@@ -44,18 +44,9 @@ jobs:
       - name: Auditoria de segurança de dependências
         run: npm audit --omit=dev --audit-level=high
       - run: npm run build
-      - run: npm test
-      - name: Aplicar schema do banco de teste
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
-          PGPASSWORD="$DB_PASSWORD" psql \
-            --host="$DB_HOST" \
-            --port="$DB_PORT" \
-            --username="$DB_USER" \
-            --dbname="$DB_NAME" \
-            --set=ON_ERROR_STOP=1 \
-            --file=database/init/001-schema.sql
+      - run: npm test -- --coverage
+      - name: Preparar schema do banco de dados
+        run: npm run db:migrate
         env:
           DB_HOST: localhost
           DB_PORT: 5432
@@ -70,7 +61,7 @@ jobs:
           DB_PASSWORD: inovacar_test
           DB_NAME: inovacar_db
           DB_SSL: false
-          DB_SYNCHRONIZE: true
+          DB_SYNCHRONIZE: 'false'
           AUTO_SEED_ON_BOOT: false
           REDIS_HOST: localhost
           REDIS_PORT: 6379
