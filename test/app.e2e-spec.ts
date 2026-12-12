@@ -35,6 +35,18 @@ describe('InovaCAR API (e2e)', () => {
         : '{"type":"FeatureCollection","features":[]}',
     })),
     verificarComplianceCredito: jest.fn(),
+    obterSobreposicoes: jest.fn().mockResolvedValue({
+      codImovel: 'PE-TARGET',
+      sobreposicoes: [{
+        codImovel: 'PE-OTHER',
+        areaSobreposicaoHa: 0.125,
+        percentualSobreposicao: 9.8765,
+      }],
+      totalSobreposicoes: 1,
+      disclaimer: 'Análise espacial indicativa.',
+      lgpdNotice: 'Dados tratados conforme a LGPD.',
+      sourceCache: 'POSTGIS_DB',
+    }),
   };
 
   beforeAll(async () => {
@@ -80,6 +92,17 @@ describe('InovaCAR API (e2e)', () => {
       .get('/api/v1/imoveis/bbox?minLon=-35.6&minLat=-8.8&maxLon=-35.5&maxLat=-8.7')
       .expect(200)
       .expect(({ body }) => expect(body.bbox).toEqual([-35.6, -8.8, -35.5, -8.7]));
+  });
+
+  it('GET /api/v1/imoveis/:codImovel/sobreposicoes returns spatial overlaps', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/imoveis/PE-TARGET/sobreposicoes')
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.codImovel).toBe('PE-TARGET');
+        expect(body.sobreposicoes[0].areaSobreposicaoHa).toBe(0.125);
+        expect(body.lgpdNotice).toContain('LGPD');
+      });
   });
 
   it('GET /api/v1/imoveis/geojson exports GeoJSON while retaining the legacy export route', () => {

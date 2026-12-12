@@ -12,12 +12,17 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     try {
-      this.client = new Redis({
-        host: process.env.REDIS_HOST || 'localhost',
-        port: Number(process.env.REDIS_PORT) || 6379,
+      const options = {
         maxRetriesPerRequest: 1,
-        retryStrategy: (times) => (times > 2 ? null : 500),
-      });
+        retryStrategy: (times: number) => (times > 2 ? null : 500),
+      };
+      this.client = process.env.REDIS_URL
+        ? new Redis(process.env.REDIS_URL, options)
+        : new Redis({
+            ...options,
+            host: process.env.REDIS_HOST || 'localhost',
+            port: Number(process.env.REDIS_PORT) || 6379,
+          });
 
       this.client.on('connect', () => {
         this.connected = true;

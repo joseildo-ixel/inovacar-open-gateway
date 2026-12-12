@@ -312,3 +312,38 @@ export class ComplianceResponseDto {
   @ApiPropertyOptional({ example: 'POSTGRES_DB' })
   sourceCache?: string;
 }
+
+export class SobreposicaoResponseDto {
+  @ApiProperty({ example: 'PE-2610004-0421D88039B34EC39046266F49BF6C98' })
+  codImovel: string;
+
+  @ApiProperty({ example: 0.125 })
+  areaSobreposicaoHa: number;
+
+  @ApiProperty({ example: 9.8765, description: 'Percentual em relação à área geográfica do imóvel consultado.' })
+  percentualSobreposicao: number;
+}
+
+export class SobreposicoesResponseDto {
+  @ApiProperty({ example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
+  codImovel: string;
+
+  @ApiProperty({ type: SobreposicaoResponseDto, isArray: true })
+  sobreposicoes: SobreposicaoResponseDto[];
+
+  @ApiProperty({ example: 2 })
+  totalSobreposicoes: number;
+
+  @ApiProperty({
+    example: 'Análise espacial indicativa baseada nos dados públicos do SICAR; não constitui validação de limites ou conclusão jurídica/ambiental.',
+  })
+  disclaimer: string;
+
+  @ApiProperty({
+    example: 'Dados públicos cadastrais e geográficos, tratados conforme a Lei nº 13.709/2018 (LGPD); a precisão depende da base de origem.',
+  })
+  lgpdNotice: string;
+
+  @ApiPropertyOptional({ example: 'POSTGIS_DB', enum: ['POSTGIS_DB', 'REDIS_CACHE'] })
+  sourceCache?: string;
+}
