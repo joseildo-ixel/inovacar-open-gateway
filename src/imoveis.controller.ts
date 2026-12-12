@@ -1,5 +1,7 @@
-import { Controller, Get, Param, Query, Res } from '@nestjs/common';
+import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import type { Request } from 'express';
+import { createHash } from 'crypto';
 import {
   ApiBadRequestResponse,
   ApiInternalServerErrorResponse,
@@ -28,6 +30,8 @@ import {
 @ApiTags('CAR Open Gateway (Dados Abertos & Compliance)')
 @Controller('api/v1')
 export class ImoveisController {
+  private readonly logger = new Logger(ImoveisController.name);
+
   constructor(private readonly imoveisService: ImoveisService) {}
 
   @Get('health')
@@ -108,8 +112,9 @@ export class ImoveisController {
   async export(
     @Query() query: ExportQueryDto,
     @Res({ passthrough: true }) response: Response,
+    @Req() request: Request,
   ) {
-    return this.responderExport(query, query.format, response);
+    return this.responderExport(query, query.format, response, request);
   }
 
   @Get('imoveis/:codImovel/sobreposicoes')
@@ -144,8 +149,9 @@ export class ImoveisController {
   exportGeoJson(
     @Query() query: ExportQueryDto,
     @Res({ passthrough: true }) response: Response,
+    @Req() request: Request,
   ) {
-    return this.responderExport(query, 'geojson', response);
+    return this.responderExport(query, 'geojson', response, request);
   }
 
   @Get('imoveis/csv')
@@ -161,14 +167,16 @@ export class ImoveisController {
   exportCsv(
     @Query() query: ExportQueryDto,
     @Res({ passthrough: true }) response: Response,
+    @Req() request: Request,
   ) {
-    return this.responderExport(query, 'csv', response);
+    return this.responderExport(query, 'csv', response, request);
   }
 
   private async responderExport(
     query: ExportQueryDto,
     format: 'geojson' | 'csv',
     response: Response,
+    request: Request,
   ) {
     const exportResult = await this.imoveisService.exportar({
       municipio: query.municipio,
@@ -177,6 +185,22 @@ export class ImoveisController {
       pequenoProdutor: query.pequenoProdutor,
       format,
     });
+    const ip = request.ip || '0.0.0.0';
+    const ipHash = createHash('sha256').update(ip).digest('hex').slice(0, 16);
+    const filters = {
+      municipio: query.municipio,
+      status: query.status,
+      tipo: query.tipo,
+      pequenoProdutor: query.pequenoProdutor,
+      format,
+    };
+    this.logger.log(JSON.stringify({
+      evento: 'EXPORT_AUDIT',
+      rota: request.path,
+      filtros: filters,
+      total: exportResult.total ?? 0,
+      ipHash,
+    }));
     if (exportResult.format === 'csv') {
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', 'attachment; filename="inovacar-export.csv"');

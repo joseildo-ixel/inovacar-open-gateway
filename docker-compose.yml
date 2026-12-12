@@ -46,7 +46,7 @@ services:
       DB_SSL: ${DB_SSL:-false}
       DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-false}
       REDIS_URL: redis://redis:6379
-      CORS_ORIGIN: "${CORS_ORIGIN:-*}"
+      CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3000}"
     depends_on:
       db:
         condition: service_healthy

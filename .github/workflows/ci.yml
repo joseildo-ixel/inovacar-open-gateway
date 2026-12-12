@@ -9,6 +9,29 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_USER: inovacar
+          POSTGRES_PASSWORD: inovacar_test
+          POSTGRES_DB: inovacar_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U inovacar -d inovacar_db"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,6 +43,34 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
-      - run: npm run test:e2e
+      - name: Aplicar schema do banco de teste
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+          PGPASSWORD="$DB_PASSWORD" psql \
+            --host="$DB_HOST" \
+            --port="$DB_PORT" \
+            --username="$DB_USER" \
+            --dbname="$DB_NAME" \
+            --set=ON_ERROR_STOP=1 \
+            --file=database/init/001-schema.sql
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: inovacar
+          DB_PASSWORD: inovacar_test
+          DB_NAME: inovacar_db
+      - run: RUN_REAL_E2E=true npm run test:e2e
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: inovacar
+          DB_PASSWORD: inovacar_test
+          DB_NAME: inovacar_db
+          DB_SSL: false
+          DB_SYNCHRONIZE: true
+          AUTO_SEED_ON_BOOT: false
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
       - run: docker compose --env-file .env.example config --quiet
       - run: docker build .
