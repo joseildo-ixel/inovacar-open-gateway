@@ -1,5 +1,15 @@
 # InovaCAR Open Gateway — Desafio 3
 
+## Demo ao Vivo em Produção — ConsultaCAR Palmares
+
+Ambiente publicado no plano gratuito da nuvem, com Render para a aplicação, Neon PostgreSQL/PostGIS para dados espaciais e Render Redis para cache:
+
+- **Portal Web & Mapa Interativo** — 1.919 imóveis rurais reais de Palmares/PE: https://consultacar-palmares.onrender.com/
+- **Documentação Interativa OpenAPI / Swagger**: https://consultacar-palmares.onrender.com/api/docs
+- **Health Check** — PostgreSQL/PostGIS + Redis: https://consultacar-palmares.onrender.com/api/v1/health
+
+> Por estar hospedado no plano gratuito do Render, a primeira requisição após um período de inatividade pode levar cerca de **30 a 50 segundos** para despertar a instância. Após a ativação, as consultas subsequentes utilizam cache em memória no Redis, com respostas geralmente inferiores a **20 ms**.
+
 ## Resumo Executivo
 
 **Problema:** acessar dados espaciais do CAR/SICAR de forma granular exige lidar com bases extensas e ferramentas especializadas. **Solução:** este gateway oferece consultas por imóvel, filtros, recortes espaciais e parecer cadastral indicativo por uma API pública. **Impacto:** Palmares/PE, com 1.919 imóveis, funciona como piloto escalável para demonstrar acesso direto aos dados do Desafio 3 do InovaCAR.
