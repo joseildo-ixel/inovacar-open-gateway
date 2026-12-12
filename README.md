@@ -3,6 +3,7 @@
 ## Resumo Executivo
 
 **Problema:** acessar dados espaciais do CAR/SICAR de forma granular exige lidar com bases extensas e ferramentas especializadas. **Solução:** este gateway oferece consultas por imóvel, filtros, recortes espaciais e parecer cadastral indicativo por uma API pública. **Impacto:** Palmares/PE, com 1.919 imóveis, funciona como piloto escalável para demonstrar acesso direto aos dados do Desafio 3 do InovaCAR.
+Palmares/PE foi selecionado como município-piloto por ser polo regional da Mata Sul pernambucana, possuir uma malha fundiária diversificada com 1.919 imóveis rurais na base pública do SICAR/SFB e representar fielmente a realidade dos pequenos e médios produtores do Nordeste antes da expansão estadual.
 
 API pública para consultas granulares dos dados abertos do Cadastro Ambiental Rural (CAR), com armazenamento espacial em PostgreSQL/PostGIS e documentação OpenAPI em `/api/docs`.
 

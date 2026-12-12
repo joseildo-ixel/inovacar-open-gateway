@@ -24,7 +24,7 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
 
   const port = process.env.PORT || 3000;
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
   console.log(`API rodando em http://localhost:${port}`);
   console.log(`Swagger e Dicionário de Dados em http://localhost:${port}/api/docs`);
 }
