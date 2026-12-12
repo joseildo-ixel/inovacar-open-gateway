@@ -187,7 +187,13 @@ As consultas de compliance refletem somente os dados cadastrais públicos SICAR/
 
 O projeto publica dados cadastrais e geográficos públicos do SICAR/SFB sem titularidade, CPF/CNPJ ou endereço residencial. Ainda assim, polígonos e códigos CAR podem ser associados a outras fontes, portanto há risco residual de reidentificação geográfica. As análises espaciais e cadastrais são indicativas, dependem da qualidade da base de origem e não substituem validação oficial, jurídica ou ambiental. Use as informações conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos; não envie dados pessoais ao serviço.
 
+O canal institucional do Encarregado pelo Tratamento de Dados Pessoais (DPO) do projeto piloto é [encarregado-dados@consultacar-palmares.gov.br](mailto:encarregado-dados@consultacar-palmares.gov.br). Alinhada às boas práticas da LGPD (Lei nº 13.709/2018), a política do projeto retém logs anônimos de auditoria por 30 dias e os elimina após esse prazo.
+
 Não publique o arquivo `.env` nem use a senha ilustrativa do `.env.example` em ambientes compartilhados ou de produção. `DB_SYNCHRONIZE` permanece desabilitado por padrão; ambientes de produção devem usar migrações controladas.
+
+## Migrações de banco de dados
+
+O schema inicial versionado está em `database/migrations/001-initial-schema.sql`. Evoluções de esquema em produção devem ser feitas com migrações SQL incrementais numeradas (`database/migrations/002-...sql`, `003-...sql`, etc.), aplicadas em ordem e preservando os dados existentes. Não substitua migrações já aplicadas nem habilite sincronização automática de schema em produção.
 
 ## Testes e validação
 

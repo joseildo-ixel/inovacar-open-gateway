@@ -41,6 +41,8 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run lint
+      - name: Auditoria de segurança de dependências
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run build
       - run: npm test
       - name: Aplicar schema do banco de teste

@@ -171,7 +171,10 @@ export class ImoveisMetaResponseDto {
   @ApiProperty({ example: 96 })
   totalPages: number;
 
-  @ApiProperty({ example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.' })
+  @ApiProperty({
+    example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
+    description: 'Encarregado pelo Tratamento de Dados Pessoais (DPO): encarregado-dados@consultacar-palmares.gov.br. Logs anônimos de auditoria: retenção de 30 dias, alinhada às boas práticas da LGPD (Lei nº 13.709/2018).',
+  })
   lgpdNotice: string;
 }
 
@@ -315,7 +318,10 @@ export class ComplianceResponseDto {
   @ApiProperty({ example: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.' })
   nota: string;
 
-  @ApiProperty({ example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.' })
+  @ApiProperty({
+    example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
+    description: 'Encarregado pelo Tratamento de Dados Pessoais (DPO): encarregado-dados@consultacar-palmares.gov.br. Logs anônimos de auditoria: retenção de 30 dias, alinhada às boas práticas da LGPD (Lei nº 13.709/2018).',
+  })
   dadosPessoais: string;
 
   @ApiProperty({ example: '2026-12-10T23:21:07.622Z' })
@@ -353,6 +359,7 @@ export class SobreposicoesResponseDto {
 
   @ApiProperty({
     example: 'Dados públicos cadastrais e geográficos, tratados conforme a Lei nº 13.709/2018 (LGPD); a precisão depende da base de origem.',
+    description: 'Encarregado pelo Tratamento de Dados Pessoais (DPO): encarregado-dados@consultacar-palmares.gov.br. Logs anônimos de auditoria: retenção de 30 dias, alinhada às boas práticas da LGPD (Lei nº 13.709/2018).',
   })
   lgpdNotice: string;
 
