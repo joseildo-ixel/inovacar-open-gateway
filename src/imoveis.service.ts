@@ -38,6 +38,10 @@ export class ImoveisService implements OnModuleInit {
 
   async onModuleInit() {
     const geoPackage = await this.lerGeoPackage();
+    if (!geoPackage) {
+      return;
+    }
+
     this.dicionario = geoPackage.dicionario;
 
     const count = await this.imovelRepo.count();
@@ -50,10 +54,11 @@ export class ImoveisService implements OnModuleInit {
     await this.importarGeometrias(geoPackage.geometries, geoPackage.srid);
   }
 
-  private async lerGeoPackage(): Promise<GeoPackageData> {
+  private async lerGeoPackage(): Promise<GeoPackageData | null> {
     const filePath = path.join(process.cwd(), 'data', 'PE_Palmares_AREA_IMOVEL-gpkg-.gpkg');
     if (!fs.existsSync(filePath)) {
-      throw new Error(`GeoPackage oficial não encontrado em ${filePath}`);
+      this.logger.warn(`GeoPackage oficial não encontrado em ${filePath}; ingestão ignorada.`);
+      return null;
     }
 
     const SQL = await initSqlJs({
