@@ -6,7 +6,7 @@ import * as path from 'path';
 import csv = require('csv-parser');
 import initSqlJs = require('sql.js');
 import { Imovel } from './imovel.entity';
-import { DicionarioFieldResponseDto } from './imoveis.dto';
+import { DicionarioFieldResponseDto, SobreposicaoResponseDto } from './imoveis.dto';
 import { RedisCacheService } from './redis.service';
 
 interface GeoPackageGeometry {
@@ -414,6 +414,81 @@ export class ImoveisService implements OnModuleInit {
 
     await this.cache.set(cacheKey, result, 300);
     return { ...result, sourceCache: 'POSTGIS_DB' };
+  }
+
+  async obterSobreposicoes(codImovel: string) {
+    const codigo = codImovel.trim();
+    const imovel = await this.imovelRepo.findOne({ where: { codImovel: codigo } });
+    if (!imovel) {
+      throw new NotFoundException(`Imóvel CAR ${codImovel} não encontrado na base.`);
+    }
+
+    const cacheKey = `sobreposicoes:v1:${codigo}`;
+    const cached = await this.cache.get<{
+      codImovel: string;
+      sobreposicoes: SobreposicaoResponseDto[];
+      totalSobreposicoes: number;
+      disclaimer: string;
+      lgpdNotice: string;
+    }>(cacheKey);
+    if (cached) {
+      return { ...cached, sourceCache: 'REDIS_CACHE' };
+    }
+
+    const sobreposicoes = await this.consultarSobreposicoes(codigo);
+    const result = {
+      codImovel: codigo,
+      sobreposicoes,
+      totalSobreposicoes: sobreposicoes.length,
+      disclaimer: 'Análise espacial indicativa baseada nos dados públicos do SICAR; não constitui validação de limites ou conclusão jurídica/ambiental.',
+      lgpdNotice: 'Dados públicos cadastrais e geográficos, tratados conforme a Lei nº 13.709/2018 (LGPD); a precisão depende da base de origem.',
+    };
+
+    await this.cache.set(cacheKey, result, 300);
+    return { ...result, sourceCache: 'POSTGIS_DB' };
+  }
+
+  private async consultarSobreposicoes(codImovel: string): Promise<SobreposicaoResponseDto[]> {
+    const rows = await this.imovelRepo.manager.query(
+      `WITH alvo AS (
+         SELECT cod_imovel, geom, ST_Area(geom::geography) AS area_m2
+         FROM imoveis_car
+         WHERE cod_imovel = $1 AND geom IS NOT NULL
+       ),
+       intersecoes AS (
+         SELECT
+           b.cod_imovel,
+           ROUND((ST_Area(ST_Intersection(a.geom, b.geom)::geography) / 10000.0)::numeric, 4)
+             AS area_sobreposicao_ha,
+           ROUND((
+             ST_Area(ST_Intersection(a.geom, b.geom)::geography)
+             / NULLIF(a.area_m2, 0) * 100
+           )::numeric, 4) AS percentual_sobreposicao
+         FROM alvo a
+         JOIN imoveis_car b
+           ON b.cod_imovel <> a.cod_imovel
+          AND b.geom IS NOT NULL
+          AND ST_Intersects(a.geom, b.geom)
+       )
+       SELECT
+         cod_imovel AS "codImovel",
+         area_sobreposicao_ha AS "areaSobreposicaoHa",
+         percentual_sobreposicao AS "percentualSobreposicao"
+       FROM intersecoes
+       WHERE area_sobreposicao_ha > 0.01
+       ORDER BY area_sobreposicao_ha DESC`,
+      [codImovel],
+    ) as Array<{
+      codImovel: string;
+      areaSobreposicaoHa: string | number;
+      percentualSobreposicao: string | number;
+    }>;
+
+    return rows.map((row) => ({
+      codImovel: row.codImovel,
+      areaSobreposicaoHa: Number(row.areaSobreposicaoHa),
+      percentualSobreposicao: Number(row.percentualSobreposicao),
+    }));
   }
 
   async obterHealth() {

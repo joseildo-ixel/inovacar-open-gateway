@@ -24,6 +24,7 @@ describe('ImoveisService spatial data', () => {
   };
   const repository = {
     count: jest.fn().mockResolvedValue(1),
+    findOne: jest.fn().mockResolvedValue(null),
     create: jest.fn((values: Partial<Imovel>) => Object.assign(new Imovel(), values)),
     save: jest.fn().mockResolvedValue([]),
     manager: { query: jest.fn().mockResolvedValue([]) },
@@ -111,6 +112,45 @@ describe('ImoveisService spatial data', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(queryBuilder.where).not.toHaveBeenCalled();
+  });
+
+  it('calculates and caches spatial overlap area and target-property percentage', async () => {
+    repository.findOne.mockResolvedValue({ codImovel: 'PE-TARGET' });
+    repository.manager.query.mockResolvedValue([{
+      codImovel: 'PE-OTHER',
+      areaSobreposicaoHa: '0.1250',
+      percentualSobreposicao: '9.8765',
+    }]);
+
+    const result = await service.obterSobreposicoes('PE-TARGET');
+
+    expect(repository.manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('ST_Intersects(a.geom, b.geom)'),
+      ['PE-TARGET'],
+    );
+    const sql = repository.manager.query.mock.calls[0][0] as string;
+    expect(sql).toContain('ST_Area(ST_Intersection(a.geom, b.geom)::geography)');
+    expect(sql).toContain('area_sobreposicao_ha > 0.01');
+    expect(sql).toContain('ORDER BY area_sobreposicao_ha DESC');
+    expect(result.sobreposicoes).toEqual([{
+      codImovel: 'PE-OTHER',
+      areaSobreposicaoHa: 0.125,
+      percentualSobreposicao: 9.8765,
+    }]);
+    expect(result.totalSobreposicoes).toBe(1);
+    expect(result.disclaimer).toContain('indicativa');
+    expect(cacheService.set).toHaveBeenCalledWith(
+      'sobreposicoes:v1:PE-TARGET',
+      expect.objectContaining({ totalSobreposicoes: 1 }),
+      300,
+    );
+  });
+
+  it('returns 404 for an unknown property without querying PostGIS', async () => {
+    repository.findOne.mockResolvedValue(null);
+
+    await expect(service.obterSobreposicoes('PE-UNKNOWN')).rejects.toThrow('não encontrado');
+    expect(repository.manager.query).not.toHaveBeenCalled();
   });
 
   it('exports GeoJSON geometry in the limited query without issuing per-record queries', async () => {

@@ -2,14 +2,16 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
+import helmet from 'helmet';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.use(helmet({ contentSecurityPolicy: false }));
   app.enableCors({ origin: process.env.CORS_ORIGIN || '*' });
   app.useGlobalPipes(new ValidationPipe({
     transform: true,
     whitelist: true,
-    forbidNonWhitelisted: false,
+    forbidNonWhitelisted: true,
   }));
 
   const config = new DocumentBuilder()

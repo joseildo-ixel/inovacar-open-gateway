@@ -36,40 +36,38 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    npm ci
    ```
 
-2. Inicie PostgreSQL com PostGIS e Redis:
+2. Crie o arquivo de configuração e defina uma senha segura para o banco:
 
    ```bash
-   docker compose up -d
-   docker compose ps
+   cp .env.example .env
    ```
 
-3. Crie seu arquivo local de configuração a partir do exemplo:
+   Edite `DB_PASSWORD` antes de iniciar os serviços. O Compose carrega esse arquivo automaticamente.
 
-   ```powershell
-   Copy-Item .env.example .env
+3. Suba API, PostgreSQL/PostGIS e Redis com um único comando:
+
+   ```bash
+   docker compose up -d --build
    ```
 
-   Revise os valores de banco de dados para corresponder ao serviço PostgreSQL em uso. O exemplo contém valores ilustrativos; não compartilhe nem publique seu `.env`.
+   O Compose aguarda os healthchecks do PostgreSQL e Redis antes de iniciar a API. Na primeira inicialização, o script SQL cria o esquema espacial com `synchronize` desabilitado; o serviço importa a base dos arquivos em `data/` e associa geometrias a `cod_imovel`.
+
+   As variáveis documentadas em [.env.example](./.env.example) são:
 
    | Variável | Valor ilustrativo | Uso |
    | --- | --- | --- |
    | `PORT` | `3000` | Porta HTTP da API |
-   | `DB_HOST` | `localhost` | Host PostgreSQL |
+   | `DB_HOST` | `localhost` | Host PostgreSQL (no Compose, `db`) |
    | `DB_PORT` | `5432` | Porta PostgreSQL |
-   | `DB_USER` | `postgres` | Usuário PostgreSQL |
-   | `DB_PASSWORD` | `alterar_senha_local` | Senha PostgreSQL; substitua por uma senha local |
-   | `DB_NAME` | `inovacar` | Banco PostgreSQL |
-   | `REDIS_HOST` | `localhost` | Host Redis |
-   | `REDIS_PORT` | `6379` | Porta Redis |
-   | `CORS_ORIGIN` | `*` | Origem permitida pelo CORS |
+   | `DB_USER` | `inovacar` | Usuário PostgreSQL |
+   | `DB_PASSWORD` | `change_me_to_a_secure_password` | Senha PostgreSQL; substitua antes de executar |
+   | `DB_NAME` | `inovacar_db` | Banco PostgreSQL |
+   | `DB_SSL` | `false` | Habilita SSL para PostgreSQL |
+   | `DB_SYNCHRONIZE` | `false` | Sincronização automática do TypeORM (desabilitada por padrão) |
+   | `REDIS_URL` | `redis://localhost:6379` | URL Redis (no Compose, `redis://redis:6379`) |
+   | `CORS_ORIGIN` | `http://localhost:3000` | Origem permitida pelo CORS |
 
-4. Inicie a API:
-
-   ```bash
-   npm run start:dev
-   ```
-
-   Na primeira inicialização, o serviço lê `data/PE_Palmares_AREA_IMOVEL_CSV.csv` e `data/PE_Palmares_AREA_IMOVEL-gpkg-.gpkg`, importa os registros e associa as geometrias a `cod_imovel`. A geometria é armazenada como `geometry(MultiPolygon, 4326)` e indexada por GIST. A tabela oficial `DICIONARIO` do GeoPackage alimenta o endpoint `/api/v1/dicionario`.
+   Para executar o NestJS fora do Docker, configure essas variáveis no ambiente do processo; `.env` é usado diretamente pelo Docker Compose e não é carregado automaticamente pelo Node. O TypeORM não sincroniza o esquema automaticamente por padrão, inclusive em produção.
 
 ## API
 
@@ -83,9 +81,12 @@ Swagger interativo: [http://localhost:3000/api/docs](http://localhost:3000/api/d
 | `GET /api/v1/dicionario` | Metadados oficiais dos campos publicados |
 | `GET /api/v1/imoveis?municipio=Palmares&status=AT&page=1&limit=20` | Consulta paginada; filtros `municipio`, `status` e `pequenoProdutor=true` (até 4 MF, critério fundiário preliminar; não determina elegibilidade ao PRONAF) |
 | `GET /api/v1/imoveis/bbox?minLon=-35.9&minLat=-8.9&maxLon=-35.3&maxLat=-8.5` | Imóveis que intersectam a caixa delimitadora em longitude/latitude |
+| `GET /api/v1/imoveis/:codImovel/sobreposicoes` | Áreas de interseção indicativas com outros imóveis, em hectares e percentual |
 | `GET /api/v1/imoveis/geojson` | Exportação de até 500 imóveis em GeoJSON |
 | `GET /api/v1/imoveis/csv` | Exportação de até 500 imóveis em CSV |
 | `GET /api/v1/compliance/{codImovel}` | Parecer indicativo preliminar da situação cadastral no SICAR |
+
+As respostas de sobreposição informam a origem do cache e incluem ressalvas sobre precisão e caráter indicativo. A API aplica cabeçalhos HTTP de segurança com Helmet e rate limiting global de 60 requisições por minuto; a exportação tem limite específico de 10 requisições por minuto.
 
 Exemplo de consulta espacial:
 
@@ -174,20 +175,11 @@ docker compose exec -T db psql -U inovacar -d inovacar_db -c \
 
 As consultas de compliance refletem somente os dados cadastrais públicos SICAR/SFB de Palmares/PE. Não constituem decisão de crédito ou validação de passivos ambientais. CPF e nome de proprietários não são disponibilizados pela base pública usada pelo projeto.
 
-## Executar a API em Docker
+## Privacidade e LGPD
 
-Com PostgreSQL/PostGIS e Redis iniciados pelo Compose, construa e execute a imagem da API:
+O projeto publica dados cadastrais e geográficos públicos do SICAR/SFB sem titularidade, CPF/CNPJ ou endereço residencial. Ainda assim, polígonos e códigos CAR podem ser associados a outras fontes, portanto há risco residual de reidentificação geográfica. As análises espaciais e cadastrais são indicativas, dependem da qualidade da base de origem e não substituem validação oficial, jurídica ou ambiental. Use as informações conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos; não envie dados pessoais ao serviço.
 
-```bash
-docker compose up -d
-docker build -t inovacar-open-gateway .
-docker run --rm -p 3000:3000 \
-  -e DB_HOST=host.docker.internal \
-  -e REDIS_HOST=host.docker.internal \
-  inovacar-open-gateway
-```
-
-`host.docker.internal` é usado para a API alcançar as portas publicadas pelo Compose no host (Docker Desktop). Os demais parâmetros usam os padrões de desenvolvimento do projeto; substitua credenciais e configurações antes de qualquer implantação real.
+Não publique o arquivo `.env` nem use a senha ilustrativa do `.env.example` em ambientes compartilhados ou de produção. `DB_SYNCHRONIZE` permanece desabilitado por padrão; ambientes de produção devem usar migrações controladas.
 
 ## Testes e validação
 

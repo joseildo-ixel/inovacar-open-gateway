@@ -10,6 +10,7 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ImoveisService } from './imoveis.service';
 import {
   BboxResponseDto,
@@ -21,6 +22,7 @@ import {
   HealthResponseDto,
   ImoveisListResponseDto,
   PaginationQueryDto,
+  SobreposicoesResponseDto,
 } from './imoveis.dto';
 
 @ApiTags('CAR Open Gateway (Dados Abertos & Compliance)')
@@ -94,6 +96,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/export')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Exportação aberta de até 500 imóveis em GeoJSON ou CSV' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou formato inválidos.' })
   @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
@@ -107,6 +110,25 @@ export class ImoveisController {
     @Res({ passthrough: true }) response: Response,
   ) {
     return this.responderExport(query, query.format, response);
+  }
+
+  @Get('imoveis/:codImovel/sobreposicoes')
+  @ApiOperation({
+    summary: 'Identifica sobreposições espaciais indicativas com outros imóveis',
+    description:
+      'Calcula a área geográfica de interseção em hectares e seu percentual em relação ao imóvel consultado. Resultados dependem da precisão dos dados públicos do SICAR e não determinam limites legais nem constituem conclusão jurídica ou ambiental. Dados tratados conforme a LGPD.',
+  })
+  @ApiOkResponse({ type: SobreposicoesResponseDto })
+  @ApiBadRequestResponse({ description: 'Código do imóvel inválido.' })
+  @ApiNotFoundResponse({ description: 'Imóvel não encontrado na base pública.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao consultar sobreposições.' })
+  @ApiParam({
+    name: 'codImovel',
+    example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97',
+    description: 'Código do imóvel no SICAR.',
+  })
+  sobreposicoes(@Param('codImovel') codImovel: string) {
+    return this.imoveisService.obterSobreposicoes(codImovel);
   }
 
   @Get('imoveis/geojson')
