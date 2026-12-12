@@ -37,6 +37,12 @@ export class ImoveisService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (process.env.AUTO_SEED_ON_BOOT !== 'false') {
+      await this.executarSeed();
+    }
+  }
+
+  async executarSeed(): Promise<void> {
     const geoPackage = await this.lerGeoPackage();
     if (!geoPackage) {
       return;
@@ -217,10 +223,10 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async listarPorBbox(filtros: {
-    minLon?: string;
-    minLat?: string;
-    maxLon?: string;
-    maxLat?: string;
+    minLon?: number | string;
+    minLat?: number | string;
+    maxLon?: number | string;
+    maxLat?: number | string;
     page?: number;
     limit?: number;
   }) {
@@ -233,7 +239,7 @@ export class ImoveisService implements OnModuleInit {
       throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
     }
 
-    const page = Math.min(10000, Math.max(1, Number(filtros.page) || 1));
+    const page = Math.min(500, Math.max(1, Number(filtros.page) || 1));
     const limit = Math.min(500, Math.max(1, Number(filtros.limit) || 50));
     const cacheKey = `bbox:${minLon}:${minLat}:${maxLon}:${maxLat}:${page}:${limit}`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
@@ -292,8 +298,8 @@ export class ImoveisService implements OnModuleInit {
     return { ...response, sourceCache: 'POSTGIS_DB', responseTimeMs: Date.now() - startedAt };
   }
 
-  private parseCoordinate(value: string | undefined, name: string, min: number, max: number): number {
-    if (value === undefined || value.trim() === '') {
+  private parseCoordinate(value: number | string | undefined, name: string, min: number, max: number): number {
+    if (value === undefined || (typeof value === 'string' && value.trim() === '')) {
       throw new BadRequestException(`O parâmetro ${name} é obrigatório.`);
     }
     const coordinate = Number(value);
@@ -313,7 +319,7 @@ export class ImoveisService implements OnModuleInit {
     limit?: number;
   }) {
     const startedAt = Date.now();
-    const page = Math.min(10000, Math.max(1, Number(filtros.page) || 1));
+    const page = Math.min(500, Math.max(1, Number(filtros.page) || 1));
     const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
     const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || 'all'}:${filtros.tipo || 'all'}:${filtros.busca || 'all'}:${Boolean(filtros.pequenoProdutor)}:${page}:${limit}`;
 
@@ -524,7 +530,7 @@ export class ImoveisService implements OnModuleInit {
     tipo?: string;
     pequenoProdutor?: boolean;
     format?: 'geojson' | 'csv';
-  }): Promise<{ format: 'geojson' | 'csv'; body: string }> {
+  }): Promise<{ format: 'geojson' | 'csv'; body: string; total: number }> {
     const qb = this.imovelRepo.createQueryBuilder('i');
     if (filtros.municipio) {
       qb.andWhere('LOWER(i.municipio) = LOWER(:municipio)', { municipio: filtros.municipio });
@@ -574,7 +580,7 @@ export class ImoveisService implements OnModuleInit {
           ? 'ATIVO_NO_SICAR'
           : 'REQUER_VERIFICACAO_CADASTRAL',
       ].map(escapeCsv).join(','));
-      return { format: 'csv', body: `${headers.join(',')}\r\n${rows.join('\r\n')}` };
+      return { format: 'csv', body: `${headers.join(',')}\r\n${rows.join('\r\n')}`, total: items.length };
     }
 
     const { entities, raw } = await qb
@@ -609,6 +615,7 @@ export class ImoveisService implements OnModuleInit {
         dataCorte: '2026-12',
         nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
       }),
+      total: features.length,
     };
   }
 

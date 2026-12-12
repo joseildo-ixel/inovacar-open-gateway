@@ -7,7 +7,7 @@ import helmet from 'helmet';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.use(helmet({ contentSecurityPolicy: false }));
-  app.enableCors({ origin: process.env.CORS_ORIGIN || '*' });
+  app.enableCors({ origin: process.env.CORS_ORIGIN || 'http://localhost:3000' });
   app.useGlobalPipes(new ValidationPipe({
     transform: true,
     whitelist: true,
