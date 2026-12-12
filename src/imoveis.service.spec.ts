@@ -201,4 +201,184 @@ describe('ImoveisService spatial data', () => {
       .toBe('ATIVO_NO_SICAR');
     expect(featureCollection.features[0].properties.desCondicao).toBe('Aguardando análise');
   });
+
+  it('applies listing filters, pagination, and preliminary property classification', async () => {
+    const item = Object.assign(new Imovel(), {
+      codImovel: 'PE-FILTERED',
+      modulosFiscais: 4,
+      indStatus: 'AT',
+    });
+    queryBuilder.getManyAndCount.mockResolvedValueOnce([[item], 21]);
+
+    const result = await service.listarGranular({
+      municipio: 'Palmares',
+      status: 'at',
+      tipo: 'iru',
+      busca: 'FILTERED',
+      pequenoProdutor: true,
+      page: 3,
+      limit: 10,
+    });
+
+    expect(queryBuilder.andWhere.mock.calls).toEqual([
+      ['LOWER(i.municipio) = LOWER(:municipio)', { municipio: 'Palmares' }],
+      ['i.indStatus = :status', { status: 'AT' }],
+      ['i.indTipo = :tipo', { tipo: 'IRU' }],
+      ['LOWER(i.codImovel) LIKE LOWER(:busca)', { busca: '%FILTERED%' }],
+      ['i.modulosFiscais <= :maxModulos', { maxModulos: 4 }],
+    ]);
+    expect(queryBuilder.skip).toHaveBeenCalledWith(20);
+    expect(queryBuilder.take).toHaveBeenCalledWith(10);
+    expect(result.meta).toMatchObject({ total: 21, page: 3, limit: 10, totalPages: 3 });
+    expect(result.data[0].classificacaoFundiaria).toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
+    expect(result.sourceCache).toBe('POSTGIS_DB');
+    expect(cacheService.set).toHaveBeenCalledWith(
+      expect.stringContaining('imoveis:Palmares:at:iru:FILTERED:true:3:10'),
+      expect.any(Object),
+      120,
+    );
+  });
+
+  it('serves cached listings without querying the repository', async () => {
+    const cached = { meta: { total: 1 }, data: [] };
+    cacheService.get.mockResolvedValueOnce(cached);
+
+    const result = await service.listarGranular({ page: 2 });
+
+    expect(result).toMatchObject({ ...cached, sourceCache: 'REDIS_CACHE' });
+    expect(repository.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it('returns a preliminary PRONAF-related assessment without implying eligibility', async () => {
+    repository.findOne.mockResolvedValueOnce(Object.assign(new Imovel(), {
+      codImovel: 'PE-SMALL',
+      codEstado: 'PE',
+      municipio: 'Palmares',
+      indStatus: 'AT',
+      desCondicao: 'Aguardando análise',
+      numAreaHa: '12.5',
+      modulosFiscais: '4',
+    }));
+
+    const result = await service.verificarComplianceCredito(' PE-SMALL ');
+
+    expect(result.classificacaoFundiaria).toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
+    expect(result.parecerIndicativoPreliminar.cadastroAtivo).toBe(true);
+    expect(result.parecerIndicativoPreliminar.recomendacao).toContain('Consulte a instituição financeira');
+    expect(result.criterioFundiario).toContain('garante elegibilidade automática ao PRONAF');
+    expect(cacheService.set).toHaveBeenCalledWith(
+      'compliance:v2:PE-SMALL',
+      expect.objectContaining({ modulosFiscais: 4 }),
+      300,
+    );
+  });
+
+  it('marks non-active properties above four fiscal modules for verification', async () => {
+    repository.findOne.mockResolvedValueOnce(Object.assign(new Imovel(), {
+      codImovel: 'PE-LARGE',
+      codEstado: 'PE',
+      municipio: 'Palmares',
+      indStatus: 'PE',
+      desCondicao: 'Pendente',
+      numAreaHa: 500,
+      modulosFiscais: 4.01,
+    }));
+
+    const result = await service.verificarComplianceCredito('PE-LARGE');
+
+    expect(result.classificacaoFundiaria).toBe('ACIMA_DE_4_MF');
+    expect(result.classificacaoCadastral).toBe('REQUER_VERIFICACAO_CADASTRAL');
+    expect(result.parecerIndicativoPreliminar.cadastroAtivo).toBe(false);
+    expect(result.parecerIndicativoPreliminar.recomendacao).toContain('verifique a situação cadastral');
+  });
+
+  it('returns cached compliance assessments and reports missing properties', async () => {
+    cacheService.get.mockResolvedValueOnce({ codImovel: 'PE-CACHED' });
+    await expect(service.verificarComplianceCredito(' PE-CACHED ')).resolves.toMatchObject({
+      codImovel: 'PE-CACHED',
+      sourceCache: 'REDIS_CACHE',
+    });
+    expect(repository.findOne).not.toHaveBeenCalled();
+
+    await expect(service.verificarComplianceCredito('PE-MISSING')).rejects.toThrow('não encontrado');
+  });
+
+  it('exports filtered CSV rows with escaped values and both cadastral classifications', async () => {
+    const item = Object.assign(new Imovel(), {
+      codImovel: 'PE,"ONE"',
+      codEstado: 'PE',
+      municipio: 'Palmares',
+      datCriacao: null,
+      datAtualizacao: null,
+      numRetificacoes: 2,
+      modulosFiscais: 4.5,
+      indTipo: 'IRU',
+      desCondicao: 'Aguardando "análise"',
+      indStatus: 'PE',
+      numAreaHa: 12.25,
+    });
+    queryBuilder.getMany.mockResolvedValueOnce([item]);
+
+    const result = await service.exportar({
+      municipio: 'Palmares',
+      status: 'pe',
+      tipo: 'iru',
+      pequenoProdutor: true,
+      format: 'csv',
+    });
+
+    expect(queryBuilder.andWhere.mock.calls).toEqual([
+      ['LOWER(i.municipio) = LOWER(:municipio)', { municipio: 'Palmares' }],
+      ['i.indStatus = :status', { status: 'PE' }],
+      ['i.indTipo = :tipo', { tipo: 'IRU' }],
+      ['i.modulosFiscais <= :maxModulos', { maxModulos: 4 }],
+    ]);
+    expect(result.format).toBe('csv');
+    expect(result.total).toBe(1);
+    expect(result.body).toContain('"PE,""ONE"""');
+    expect(result.body).toContain('"Aguardando ""análise"""');
+    expect(result.body).toContain('"ACIMA_DE_4_MF","REQUER_VERIFICACAO_CADASTRAL"');
+  });
+
+  it('degrades health status when PostgreSQL is unavailable and logs the error', async () => {
+    const databaseError = new Error('connection failed');
+    repository.query = jest.fn().mockRejectedValue(databaseError);
+    cacheService.ping = jest.fn().mockResolvedValue(false);
+    cacheService.getStats = jest.fn().mockReturnValue({ hits: 2, misses: 3, errors: 1 });
+    const errorLog = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    const result = await service.obterHealth();
+
+    expect(result).toMatchObject({
+      status: 'degraded',
+      database: 'down',
+      redis: 'degraded',
+      cacheStats: { hits: 2, misses: 3, errors: 1 },
+    });
+    expect(errorLog).toHaveBeenCalledWith('Health check do PostgreSQL falhou.', databaseError.stack);
+  });
+
+  it('returns zero percentage for an empty database and serves cached statistics', async () => {
+    repository.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    queryBuilder.getCount.mockResolvedValueOnce(0);
+
+    const stats = await service.obterEstatisticas();
+
+    expect(stats).toMatchObject({
+      totalImoveisIndexados: 0,
+      percentualImoveisAte4ModulosFiscais: 0,
+      sourceCache: 'POSTGIS_DB',
+    });
+    cacheService.get.mockResolvedValueOnce(stats);
+    await expect(service.obterEstatisticas()).resolves.toMatchObject({ sourceCache: 'REDIS_CACHE' });
+    expect(repository.count).toHaveBeenCalledTimes(3);
+  });
+
+  it('propagates cache failures rather than returning an unverified result', async () => {
+    const cacheError = new Error('cache unavailable');
+    cacheService.get.mockRejectedValueOnce(cacheError);
+
+    await expect(service.listarGranular({})).rejects.toBe(cacheError);
+    expect(repository.createQueryBuilder).not.toHaveBeenCalled();
+  });
 });

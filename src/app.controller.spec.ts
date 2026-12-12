@@ -4,6 +4,10 @@ import { ImoveisController } from './imoveis.controller';
 import { ImoveisService } from './imoveis.service';
 import { Imovel } from './imovel.entity';
 import { RedisCacheService } from './redis.service';
+import { StreamableFile } from '@nestjs/common';
+import { AppController } from './app.controller';
+import { AppService } from './app.service';
+import { PortalController } from './portal.controller';
 
 describe('ImoveisController (InovaCAR Open Gateway)', () => {
   let controller: ImoveisController;
@@ -44,6 +48,21 @@ describe('ImoveisController (InovaCAR Open Gateway)', () => {
     }).compile();
 
     controller = module.get<ImoveisController>(ImoveisController);
+  });
+
+  describe('Root and portal controllers', () => {
+    it('serves the root greeting through the app service', () => {
+      const controller = new AppController(new AppService());
+
+      expect(controller.getHello()).toBe('Hello World!');
+    });
+
+    it('returns the static portal as an HTML stream', () => {
+      const response = new PortalController().getPortal();
+
+      expect(response).toBeInstanceOf(StreamableFile);
+      response.getStream().destroy();
+    });
   });
 
   it('deve retornar health check ativo', async () => {

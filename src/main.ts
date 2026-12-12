@@ -4,7 +4,7 @@ import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 
-async function bootstrap() {
+export async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.use(helmet({ contentSecurityPolicy: false }));
   app.enableCors({ origin: process.env.CORS_ORIGIN || 'http://localhost:3000' });
@@ -30,4 +30,6 @@ async function bootstrap() {
   console.log(`API rodando em http://localhost:${port}`);
   console.log(`Swagger e Dicionário de Dados em http://localhost:${port}/api/docs`);
 }
-void bootstrap();
+if (require.main === module) {
+  void bootstrap();
+}
