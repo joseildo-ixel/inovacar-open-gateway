@@ -132,6 +132,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/geojson')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato GeoJSON' })
   @ApiOkResponse({ description: 'Arquivo de exportação GeoJSON (FeatureCollection).' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
@@ -148,6 +149,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/csv')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato CSV' })
   @ApiOkResponse({ description: 'Arquivo de exportação CSV.' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })

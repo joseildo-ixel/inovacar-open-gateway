@@ -69,6 +69,14 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
 
    Para executar o NestJS fora do Docker, configure essas variáveis no ambiente do processo; `.env` é usado diretamente pelo Docker Compose e não é carregado automaticamente pelo Node. O TypeORM não sincroniza o esquema automaticamente por padrão, inclusive em produção.
 
+   Para executar a carga inicial manualmente, com o banco acessível e o GeoPackage disponível em `data/`, use:
+
+   ```bash
+   npm run seed
+   ```
+
+   O comando inicializa o contexto Nest e executa a mesma ingestão do serviço usada no boot da API. Se o GeoPackage estiver ausente, a ingestão é ignorada com um aviso.
+
 ## API
 
 Swagger interativo: [http://localhost:3000/api/docs](http://localhost:3000/api/docs)

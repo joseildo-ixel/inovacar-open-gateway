@@ -1,6 +1,9 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { Imovel } from './imovel.entity';
 import { ImoveisService } from './imoveis.service';
 import { RedisCacheService } from './redis.service';
@@ -50,6 +53,24 @@ describe('ImoveisService spatial data', () => {
 
   afterEach(async () => {
     await module.close();
+    jest.restoreAllMocks();
+  });
+
+  it('skips ingestion and warns when the GeoPackage is missing', async () => {
+    const workingDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'inovacar-no-gpkg-'));
+    const cwd = jest.spyOn(process, 'cwd').mockReturnValue(workingDirectory);
+    const warning = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    try {
+      await expect(service.onModuleInit()).resolves.toBeUndefined();
+
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('ingestão ignorada'));
+      expect(repository.count).not.toHaveBeenCalled();
+      expect(repository.manager.query).not.toHaveBeenCalled();
+    } finally {
+      cwd.mockRestore();
+      fs.rmSync(workingDirectory, { recursive: true, force: true });
+    }
   });
 
   it('imports official GeoPackage dictionary and matching PostGIS geometries', async () => {
