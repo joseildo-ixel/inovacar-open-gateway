@@ -8,7 +8,7 @@ Ambiente publicado no plano gratuito da nuvem, com Render para a aplicação, Ne
 - **Documentação Interativa OpenAPI / Swagger**: https://consultacar-palmares.onrender.com/api/docs
 - **Health Check** — PostgreSQL/PostGIS + Redis: https://consultacar-palmares.onrender.com/api/v1/health
 
-> Por estar hospedado no plano gratuito do Render, a primeira requisição após um período de inatividade pode levar cerca de **30 a 50 segundos** para despertar a instância. Após a ativação, as consultas subsequentes utilizam cache em memória no Redis, com respostas geralmente inferiores a **20 ms**.
+> **Disponibilidade e Performance:** O ambiente de demonstração conta com monitoramento contínuo de disponibilidade (`/api/v1/health`) para manter a instância ativa e responsiva durante a avaliação. As consultas espaciais e cadastrais utilizam cache em memória no Redis, entregando respostas geralmente inferiores a **20 ms**.
 
 ## Resumo Executivo
 
