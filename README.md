@@ -66,6 +66,7 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    | `DB_SYNCHRONIZE` | `false` | Sincronização automática do TypeORM (desabilitada por padrão) |
    | `REDIS_URL` | `redis://localhost:6379` | URL Redis (no Compose, `redis://redis:6379`) |
    | `CORS_ORIGIN` | `http://localhost:3000` | Origem permitida pelo CORS |
+   | `AUDIT_IP_SALT` | vazio | Segredo do HMAC-SHA256 para pseudonimizar IPs em logs de auditoria; defina um valor secreto e estável por ambiente |
 
    Para executar o NestJS fora do Docker, configure essas variáveis no ambiente do processo; `.env` é usado diretamente pelo Docker Compose e não é carregado automaticamente pelo Node. O TypeORM não sincroniza o esquema automaticamente por padrão, inclusive em produção.
 
@@ -187,13 +188,15 @@ As consultas de compliance refletem somente os dados cadastrais públicos SICAR/
 
 O projeto publica dados cadastrais e geográficos públicos do SICAR/SFB sem titularidade, CPF/CNPJ ou endereço residencial. Ainda assim, polígonos e códigos CAR podem ser associados a outras fontes, portanto há risco residual de reidentificação geográfica. As análises espaciais e cadastrais são indicativas, dependem da qualidade da base de origem e não substituem validação oficial, jurídica ou ambiental. Use as informações conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos; não envie dados pessoais ao serviço.
 
-O canal público verificável para questões de privacidade e governança do projeto aberto é a [página de avisos de segurança do repositório](https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories); o mantenedor responsável pelo piloto pode ser contatado pelo [perfil do projeto no GitHub](https://github.com/joseildo-ixel). Esses canais do projeto não substituem o Encarregado institucional: na adoção pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial designado pelo órgão, nos termos do art. 41 da LGPD. Alinhada às boas práticas da LGPD (Lei nº 13.709/2018), a política do projeto retém logs anônimos de auditoria por 30 dias e os elimina após esse prazo.
+O canal público verificável para questões de privacidade e governança do projeto aberto é a [página de avisos de segurança do repositório](https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories); o mantenedor responsável pelo piloto pode ser contatado pelo [perfil do projeto no GitHub](https://github.com/joseildo-ixel). Esses canais do projeto não substituem o Encarregado institucional: na adoção pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial designado pelo órgão, nos termos do art. 41 da LGPD. Os logs de auditoria contêm IPs pseudonimizados via HMAC-SHA256, não anônimos; permanece risco residual de correlação, especialmente se o segredo for comprometido ou reutilizado. Defina `AUDIT_IP_SALT` como segredo estável e protegido por ambiente. A retenção de 30 dias é configurável no coletor de logs da infraestrutura (stdout/Render/CloudWatch).
 
 Não publique o arquivo `.env` nem use a senha ilustrativa do `.env.example` em ambientes compartilhados ou de produção. `DB_SYNCHRONIZE` permanece desabilitado por padrão; ambientes de produção devem usar migrações controladas.
 
 ## Migrações de banco de dados
 
 O schema inicial versionado está em `database/migrations/001-initial-schema.sql`. Execute `npm run db:migrate` para aplicar, em ordem, somente as migrações ainda não registradas na tabela `schema_migrations`; cada migração é executada em transação. Evoluções de esquema em produção devem ser feitas com migrações SQL incrementais numeradas (`database/migrations/002-...sql`, `003-...sql`, etc.), aplicadas em ordem e preservando os dados existentes. Não substitua migrações já aplicadas nem habilite sincronização automática de schema em produção.
+
+No release da imagem Docker de produção, `dist/run-migrations.js` e `database/migrations/` são embarcados. Execute `npm run db:migrate:prod` como etapa de release antes de iniciar a API com `node dist/main.js`; configure as variáveis de conexão do banco para o ambiente de destino.
 
 ## Testes e validação
 

@@ -15,6 +15,7 @@
     "start:prod": "node dist/main",
     "seed": "ts-node -r tsconfig-paths/register src/seed.ts",
     "db:migrate": "ts-node -r tsconfig-paths/register src/run-migrations.ts",
+    "db:migrate:prod": "node dist/run-migrations.js",
     "lint": "oxlint --type-aware src/ test/",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --watch",

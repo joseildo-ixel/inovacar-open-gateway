@@ -6,7 +6,21 @@ import helmet from 'helmet';
 
 export async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+        imgSrc: [
+          "'self'",
+          'https://*.tile.openstreetmap.org',
+          'https://server.arcgisonline.com',
+          'data:',
+        ],
+      },
+    },
+  }));
   app.enableCors({ origin: process.env.CORS_ORIGIN || 'http://localhost:3000' });
   app.useGlobalPipes(new ValidationPipe({
     transform: true,

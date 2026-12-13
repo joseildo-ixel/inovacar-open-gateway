@@ -1,7 +1,7 @@
 import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Request } from 'express';
-import { createHash } from 'crypto';
+import { createHmac } from 'crypto';
 import {
   ApiBadRequestResponse,
   ApiInternalServerErrorResponse,
@@ -186,7 +186,10 @@ export class ImoveisController {
       format,
     });
     const ip = request.ip || '0.0.0.0';
-    const ipHash = createHash('sha256').update(ip).digest('hex').slice(0, 16);
+    const ipHash = createHmac('sha256', process.env.AUDIT_IP_SALT || 'inovacar-piloto-audit-salt')
+      .update(ip)
+      .digest('hex')
+      .slice(0, 16);
     const filters = {
       municipio: query.municipio,
       status: query.status,

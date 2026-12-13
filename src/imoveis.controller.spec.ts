@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { ImoveisController } from './imoveis.controller';
 import { ImoveisService } from './imoveis.service';
 
 describe('ImoveisController', () => {
+  const originalAuditSalt = process.env.AUDIT_IP_SALT;
   let controller: ImoveisController;
   const service = {
     obterHealth: jest.fn(),
@@ -21,6 +22,12 @@ describe('ImoveisController', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     controller = new ImoveisController(service as unknown as ImoveisService);
+  });
+
+  afterEach(() => {
+    if (originalAuditSalt === undefined) delete process.env.AUDIT_IP_SALT;
+    else process.env.AUDIT_IP_SALT = originalAuditSalt;
+    jest.restoreAllMocks();
   });
 
   it('delegates health, statistics, and dictionary requests', async () => {
@@ -61,8 +68,9 @@ describe('ImoveisController', () => {
 
   it('exports CSV with content headers and a hashed-IP audit log', async () => {
     const body = 'csv content';
+    process.env.AUDIT_IP_SALT = 'test-audit-salt';
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    service.exportar.mockResolvedValue({ format: 'csv', body, total: 4 });
+    service.exportar.mockResolvedValueOnce({ format: 'csv', body, total: 4 });
 
     await expect(controller.export(
       { format: 'csv', municipio: 'Palmares', status: 'AT' } as never,
@@ -87,16 +95,19 @@ describe('ImoveisController', () => {
       evento: 'EXPORT_AUDIT',
       rota: request.path,
       total: 4,
-      ipHash: createHash('sha256').update(request.ip).digest('hex').slice(0, 16),
+      ipHash: createHmac('sha256', process.env.AUDIT_IP_SALT || 'inovacar-piloto-audit-salt')
+        .update(request.ip)
+        .digest('hex')
+        .slice(0, 16),
     });
     expect(JSON.stringify(audit)).not.toContain(request.ip);
-    log.mockRestore();
   });
 
   it('exports GeoJSON through dedicated routes and hashes a fallback IP', async () => {
     const body = '{"type":"FeatureCollection","features":[]}';
+    delete process.env.AUDIT_IP_SALT;
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    service.exportar.mockResolvedValue({ format: 'geojson', body, total: 0 });
+    service.exportar.mockResolvedValueOnce({ format: 'geojson', body, total: 0 });
 
     await expect(controller.exportGeoJson({} as never, response as never, {
       ip: undefined,
@@ -108,7 +119,10 @@ describe('ImoveisController', () => {
       'attachment; filename="inovacar-export.geojson"',
     );
     expect(JSON.parse(log.mock.calls[0][0] as string).ipHash).toBe(
-      createHash('sha256').update('0.0.0.0').digest('hex').slice(0, 16),
+      createHmac('sha256', 'inovacar-piloto-audit-salt')
+        .update('0.0.0.0')
+        .digest('hex')
+        .slice(0, 16),
     );
 
     service.exportar.mockResolvedValueOnce({ format: 'csv', body, total: 1 });
@@ -120,7 +134,6 @@ describe('ImoveisController', () => {
       pequenoProdutor: undefined,
       format: 'csv',
     });
-    log.mockRestore();
   });
 
   it('delegates overlap and compliance lookups', () => {
@@ -131,5 +144,54 @@ describe('ImoveisController', () => {
     expect(controller.compliance('PE-1')).toEqual({ codImovel: 'PE-1' });
     expect(service.obterSobreposicoes).toHaveBeenCalledWith('PE-1');
     expect(service.verificarComplianceCredito).toHaveBeenCalledWith('PE-1');
+  });
+
+  it('does not expose prohibited personal-data keys or columns in listing and exports', async () => {
+    const prohibitedFields = new Set([
+      'cpf',
+      'cnpj',
+      'nomeproprietario',
+      'nome_proprietario',
+      'endereco',
+      'telefone',
+      'email',
+    ]);
+    const findProhibitedKeys = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.flatMap(findProhibitedKeys);
+      if (typeof value !== 'object' || value === null) return [];
+      return Object.entries(value).flatMap(([key, child]) => [
+        ...(prohibitedFields.has(key.toLowerCase()) ? [key] : []),
+        ...findProhibitedKeys(child),
+      ]);
+    };
+
+    service.listarGranular.mockResolvedValueOnce({
+      meta: { total: 1, page: 1, limit: 1, totalPages: 1 },
+      data: [{ codImovel: 'PE-1', municipio: 'Palmares' }],
+    });
+    const listed = await controller.listar({} as never, response as never);
+    expect(findProhibitedKeys(listed)).toEqual([]);
+
+    const geoJsonBody = JSON.stringify({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: { codImovel: 'PE-1', municipio: 'Palmares' } }],
+    });
+    service.exportar.mockResolvedValueOnce({ format: 'geojson', body: geoJsonBody, total: 1 });
+    const geoJson = await controller.exportGeoJson(
+      {} as never,
+      response as never,
+      request as never,
+    ) as string;
+    expect(findProhibitedKeys(JSON.parse(geoJson))).toEqual([]);
+
+    const csvBody = 'codImovel,municipio,modulosFiscais\r\nPE-1,Palmares,1\r\n';
+    service.exportar.mockResolvedValueOnce({ format: 'csv', body: csvBody, total: 1 });
+    const csv = await controller.exportCsv(
+      {} as never,
+      response as never,
+      request as never,
+    ) as string;
+    const headers = csv.split('\r\n', 1)[0].split(',').map((header) => header.trim().toLowerCase());
+    expect(headers.filter((header) => prohibitedFields.has(header))).toEqual([]);
   });
 });
