@@ -173,7 +173,7 @@ export class ImoveisMetaResponseDto {
 
   @ApiProperty({
     example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
-    description: 'Canal público de privacidade e governança do projeto: https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories; mantenedor do piloto: https://github.com/joseildo-ixel. Na adoção institucional pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial do órgão, nos termos do art. 41 da LGPD. Logs anônimos de auditoria: retenção de 30 dias.',
+    description: 'Canal público de privacidade e governança do projeto: https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories; mantenedor do piloto: https://github.com/joseildo-ixel. Na adoção institucional pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial do órgão, nos termos do art. 41 da LGPD. Logs de auditoria pseudonimizados via HMAC-SHA256 (não anônimos; há risco residual de correlação), com retenção de 30 dias configurável no coletor de logs da infraestrutura (stdout/Render/CloudWatch).',
   })
   lgpdNotice: string;
 }
@@ -320,7 +320,7 @@ export class ComplianceResponseDto {
 
   @ApiProperty({
     example: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
-    description: 'Canal público de privacidade e governança do projeto: https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories; mantenedor do piloto: https://github.com/joseildo-ixel. Na adoção institucional pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial do órgão, nos termos do art. 41 da LGPD. Logs anônimos de auditoria: retenção de 30 dias.',
+    description: 'Canal público de privacidade e governança do projeto: https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories; mantenedor do piloto: https://github.com/joseildo-ixel. Na adoção institucional pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial do órgão, nos termos do art. 41 da LGPD. Logs de auditoria pseudonimizados via HMAC-SHA256 (não anônimos; há risco residual de correlação), com retenção de 30 dias configurável no coletor de logs da infraestrutura (stdout/Render/CloudWatch).',
   })
   dadosPessoais: string;
 
@@ -359,7 +359,7 @@ export class SobreposicoesResponseDto {
 
   @ApiProperty({
     example: 'Dados públicos cadastrais e geográficos, tratados conforme a Lei nº 13.709/2018 (LGPD); a precisão depende da base de origem.',
-    description: 'Canal público de privacidade e governança do projeto: https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories; mantenedor do piloto: https://github.com/joseildo-ixel. Na adoção institucional pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial do órgão, nos termos do art. 41 da LGPD. Logs anônimos de auditoria: retenção de 30 dias.',
+    description: 'Canal público de privacidade e governança do projeto: https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories; mantenedor do piloto: https://github.com/joseildo-ixel. Na adoção institucional pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial do órgão, nos termos do art. 41 da LGPD. Logs de auditoria pseudonimizados via HMAC-SHA256 (não anônimos; há risco residual de correlação), com retenção de 30 dias configurável no coletor de logs da infraestrutura (stdout/Render/CloudWatch).',
   })
   lgpdNotice: string;
 

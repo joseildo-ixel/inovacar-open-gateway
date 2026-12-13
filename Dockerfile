@@ -1,4 +1,4 @@
-FROM node:24-alpine AS build
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -9,6 +9,7 @@ COPY nest-cli.json tsconfig*.json ./
 COPY src ./src
 COPY public ./public
 COPY data ./data
+COPY database/migrations ./database/migrations
 RUN npm run build
 RUN npm prune --omit=dev
 
@@ -17,10 +18,11 @@ FROM node:24-alpine AS production
 WORKDIR /app
 ENV NODE_ENV=production
 
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/data ./data
-COPY --from=build /app/public ./public
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/data ./data
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/database/migrations ./database/migrations
 
 EXPOSE 3000
 USER node
