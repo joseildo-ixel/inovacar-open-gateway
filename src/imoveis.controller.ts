@@ -186,7 +186,10 @@ export class ImoveisController {
       format,
     });
     const ip = request.ip || '0.0.0.0';
-    const ipHash = createHmac('sha256', process.env.AUDIT_IP_SALT || 'inovacar-piloto-audit-salt')
+    const auditSalt = process.env.NODE_ENV !== 'production'
+      ? process.env.AUDIT_IP_SALT || 'inovacar-piloto-audit-salt'
+      : process.env.AUDIT_IP_SALT || '';
+    const ipHash = createHmac('sha256', auditSalt)
       .update(ip)
       .digest('hex')
       .slice(0, 16);
@@ -204,6 +207,11 @@ export class ImoveisController {
       total: exportResult.total ?? 0,
       ipHash,
     }));
+    const truncated = exportResult.total >= 500;
+    response.setHeader('X-Truncated', String(truncated));
+    if (truncated) {
+      response.setHeader('X-Total-Count', String(exportResult.totalCount ?? exportResult.total));
+    }
     if (exportResult.format === 'csv') {
       response.setHeader('Content-Type', 'text/csv; charset=utf-8');
       response.setHeader('Content-Disposition', 'attachment; filename="inovacar-export.csv"');

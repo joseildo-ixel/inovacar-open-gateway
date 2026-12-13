@@ -43,6 +43,10 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
         'PE-INTEGRATION-TARGET', 'PE', 'Palmares', 0, 1,
         'IRU', 'Aguardando análise', 'AT', 1,
         ST_GeomFromText('MULTIPOLYGON(((-35.60 -8.80, -35.59 -8.80, -35.59 -8.79, -35.60 -8.79, -35.60 -8.80)))', 4326)
+      ), (
+        'PE-INTEGRATION-NEIGHBOR', 'PE', 'Palmares', 0, 1,
+        'IRU', 'Aguardando análise', 'AT', 1,
+        ST_GeomFromText('MULTIPOLYGON(((-35.595 -8.80, -35.585 -8.80, -35.585 -8.79, -35.595 -8.79, -35.595 -8.80)))', 4326)
       ) ON CONFLICT (cod_imovel) DO UPDATE SET geom = EXCLUDED.geom`,
     );
 
@@ -54,7 +58,20 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
     await request(app.getHttpServer())
       .get('/api/v1/imoveis/PE-INTEGRATION-TARGET/sobreposicoes')
       .expect(200)
-      .expect(({ body }) => expect(body.codImovel).toBe('PE-INTEGRATION-TARGET'));
+      .expect(({ body }) => {
+        expect(body.codImovel).toBe('PE-INTEGRATION-TARGET');
+        expect(body.totalSobreposicoes).toBeGreaterThanOrEqual(1);
+        const neighbor = body.sobreposicoes.find(
+          (item: {
+            codImovel: string;
+            areaSobreposicaoHa: number;
+            percentualSobreposicao: number;
+          }) => item.codImovel === 'PE-INTEGRATION-NEIGHBOR',
+        );
+        expect(neighbor).toBeDefined();
+        expect(neighbor?.areaSobreposicaoHa).toBeGreaterThan(0.01);
+        expect(neighbor?.percentualSobreposicao).toBeGreaterThan(0);
+      });
   });
 
   it('records Redis cache miss and hit', async () => {

@@ -5,6 +5,7 @@ import { ImoveisService } from './imoveis.service';
 
 describe('ImoveisController', () => {
   const originalAuditSalt = process.env.AUDIT_IP_SALT;
+  const originalNodeEnv = process.env.NODE_ENV;
   let controller: ImoveisController;
   const service = {
     obterHealth: jest.fn(),
@@ -21,12 +22,15 @@ describe('ImoveisController', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.NODE_ENV = 'test';
     controller = new ImoveisController(service as unknown as ImoveisService);
   });
 
   afterEach(() => {
     if (originalAuditSalt === undefined) delete process.env.AUDIT_IP_SALT;
     else process.env.AUDIT_IP_SALT = originalAuditSalt;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
     jest.restoreAllMocks();
   });
 
@@ -90,6 +94,8 @@ describe('ImoveisController', () => {
       'Content-Disposition',
       'attachment; filename="inovacar-export.csv"',
     );
+    expect(response.setHeader).toHaveBeenCalledWith('X-Truncated', 'false');
+    expect(response.setHeader).not.toHaveBeenCalledWith('X-Total-Count', expect.anything());
     const audit = JSON.parse(log.mock.calls[0][0] as string);
     expect(audit).toMatchObject({
       evento: 'EXPORT_AUDIT',
@@ -134,6 +140,20 @@ describe('ImoveisController', () => {
       pequenoProdutor: undefined,
       format: 'csv',
     });
+  });
+
+  it('marks exports at the 500-record limit and reports the total count', async () => {
+    service.exportar.mockResolvedValueOnce({
+      format: 'geojson',
+      body: '{"type":"FeatureCollection","features":[]}',
+      total: 500,
+      totalCount: 734,
+    });
+
+    await controller.exportGeoJson({} as never, response as never, request as never);
+
+    expect(response.setHeader).toHaveBeenCalledWith('X-Truncated', 'true');
+    expect(response.setHeader).toHaveBeenCalledWith('X-Total-Count', '734');
   });
 
   it('delegates overlap and compliance lookups', () => {
