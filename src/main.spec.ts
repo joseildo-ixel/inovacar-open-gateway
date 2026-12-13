@@ -8,9 +8,12 @@ jest.mock('helmet', () => jest.fn(() => jest.fn()));
 describe('application bootstrap', () => {
   const originalCorsOrigin = process.env.CORS_ORIGIN;
   const originalPort = process.env.PORT;
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalAuditSalt = process.env.AUDIT_IP_SALT;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.NODE_ENV = 'test';
   });
 
   afterEach(() => {
@@ -18,6 +21,10 @@ describe('application bootstrap', () => {
     else process.env.CORS_ORIGIN = originalCorsOrigin;
     if (originalPort === undefined) delete process.env.PORT;
     else process.env.PORT = originalPort;
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+    if (originalAuditSalt === undefined) delete process.env.AUDIT_IP_SALT;
+    else process.env.AUDIT_IP_SALT = originalAuditSalt;
     jest.restoreAllMocks();
   });
 
@@ -25,6 +32,7 @@ describe('application bootstrap', () => {
     delete process.env.CORS_ORIGIN;
     delete process.env.PORT;
     const app = {
+      set: jest.fn(),
       use: jest.fn(),
       enableCors: jest.fn(),
       useGlobalPipes: jest.fn(),
@@ -38,6 +46,7 @@ describe('application bootstrap', () => {
     await bootstrap();
 
     expect(createApp).toHaveBeenCalledTimes(1);
+    expect(app.set).toHaveBeenCalledWith('trust proxy', 1);
     expect(app.use).toHaveBeenCalledTimes(1);
     expect(helmet).toHaveBeenCalledWith({
       contentSecurityPolicy: {
@@ -47,14 +56,19 @@ describe('application bootstrap', () => {
           styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
           imgSrc: [
             "'self'",
-            'https://*.tile.openstreetmap.org',
-            'https://server.arcgisonline.com',
             'data:',
+            'https://unpkg.com',
+            'https://*.tile.openstreetmap.org',
+            'https://*.tile.opentopomap.org',
+            'https://server.arcgisonline.com',
           ],
         },
       },
     });
-    expect(app.enableCors).toHaveBeenCalledWith({ origin: 'http://localhost:3000' });
+    expect(app.enableCors).toHaveBeenCalledWith({
+      origin: 'http://localhost:3000',
+      exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
+    });
     expect(app.useGlobalPipes).toHaveBeenCalledWith(expect.objectContaining({
       validatorOptions: expect.objectContaining({ whitelist: true, forbidNonWhitelisted: true }),
     }));
@@ -68,6 +82,7 @@ describe('application bootstrap', () => {
     process.env.CORS_ORIGIN = 'https://example.test';
     process.env.PORT = '4312';
     const app = {
+      set: jest.fn(),
       use: jest.fn(),
       enableCors: jest.fn(),
       useGlobalPipes: jest.fn(),
@@ -80,7 +95,25 @@ describe('application bootstrap', () => {
 
     await bootstrap();
 
-    expect(app.enableCors).toHaveBeenCalledWith({ origin: 'https://example.test' });
+    expect(app.enableCors).toHaveBeenCalledWith({
+      origin: 'https://example.test',
+      exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
+    });
     expect(app.listen).toHaveBeenCalledWith('4312', '0.0.0.0');
+  });
+
+  it('fails fast in production when AUDIT_IP_SALT is missing or blank', async () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.AUDIT_IP_SALT;
+    const createApp = jest.spyOn(NestFactory, 'create');
+
+    await expect(bootstrap()).rejects.toThrow(
+      'AUDIT_IP_SALT é obrigatório em ambiente de produção',
+    );
+    process.env.AUDIT_IP_SALT = '  ';
+    await expect(bootstrap()).rejects.toThrow(
+      'AUDIT_IP_SALT é obrigatório em ambiente de produção',
+    );
+    expect(createApp).not.toHaveBeenCalled();
   });
 });

@@ -212,7 +212,7 @@ export class ImoveisService implements OnModuleInit {
         queryParameters,
       );
     }
-    for (const prefix of ['bbox:', 'imoveis:', 'estatisticas:', 'compliance:']) {
+    for (const prefix of ['bbox:', 'imoveis:', 'estatisticas:', 'compliance:', 'sobreposicoes:']) {
       await this.cache.invalidateByPrefix(prefix);
     }
     this.logger.log(`Geometrias PostGIS importadas/atualizadas: ${geometrias.length}.`);
@@ -347,7 +347,8 @@ export class ImoveisService implements OnModuleInit {
     }
 
     const [items, total] = await qb
-      .orderBy('i.datAtualizacao', 'DESC')
+      .orderBy('i.datAtualizacao', 'DESC', 'NULLS LAST')
+      .addOrderBy('i.codImovel', 'ASC')
       .skip((page - 1) * limit)
       .take(limit)
       .getManyAndCount();
@@ -361,6 +362,8 @@ export class ImoveisService implements OnModuleInit {
         lgpdNotice: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
       },
       data: items.map((item) => Object.assign(new Imovel(), item, {
+        numAreaHa: Number(item.numAreaHa),
+        modulosFiscais: Number(item.modulosFiscais),
         classificacaoFundiaria: classificarFundiariamente(Number(item.modulosFiscais)),
       })),
       fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
@@ -462,32 +465,41 @@ export class ImoveisService implements OnModuleInit {
   private async consultarSobreposicoes(codImovel: string): Promise<SobreposicaoResponseDto[]> {
     const rows = await this.imovelRepo.manager.query(
       `WITH alvo AS (
-         SELECT cod_imovel, geom, ST_Area(geom::geography) AS area_m2
+         SELECT cod_imovel, ST_MakeValid(geom) AS geom,
+           ST_Area(ST_MakeValid(geom)::geography) AS area_m2
          FROM imoveis_car
          WHERE cod_imovel = $1 AND geom IS NOT NULL
        ),
-       intersecoes AS (
+       candidatos AS (
+         SELECT cod_imovel, ST_MakeValid(geom) AS geom
+         FROM imoveis_car
+         WHERE geom IS NOT NULL
+       ),
+       intersecoes AS MATERIALIZED (
          SELECT
            b.cod_imovel,
-           ROUND((ST_Area(ST_Intersection(a.geom, b.geom)::geography) / 10000.0)::numeric, 4)
-             AS area_sobreposicao_ha,
-           ROUND((
-             ST_Area(ST_Intersection(a.geom, b.geom)::geography)
-             / NULLIF(a.area_m2, 0) * 100
-           )::numeric, 4) AS percentual_sobreposicao
+           a.area_m2,
+           ST_Intersection(a.geom, b.geom) AS geom
          FROM alvo a
-         JOIN imoveis_car b
+         JOIN candidatos b
            ON b.cod_imovel <> a.cod_imovel
-          AND b.geom IS NOT NULL
           AND ST_Intersects(a.geom, b.geom)
+       ),
+       areas AS MATERIALIZED (
+         SELECT
+           cod_imovel,
+           area_m2,
+           ST_Area(geom::geography) AS area_intersecao_m2
+         FROM intersecoes
        )
        SELECT
          cod_imovel AS "codImovel",
-         area_sobreposicao_ha AS "areaSobreposicaoHa",
-         percentual_sobreposicao AS "percentualSobreposicao"
-       FROM intersecoes
-       WHERE area_sobreposicao_ha > 0.01
-       ORDER BY area_sobreposicao_ha DESC`,
+         ROUND((area_intersecao_m2 / 10000.0)::numeric, 4) AS "areaSobreposicaoHa",
+         ROUND((area_intersecao_m2 / NULLIF(area_m2, 0) * 100)::numeric, 4)
+           AS "percentualSobreposicao"
+       FROM areas
+       WHERE ROUND((area_intersecao_m2 / 10000.0)::numeric, 4) > 0.01
+       ORDER BY "areaSobreposicaoHa" DESC`,
       [codImovel],
     ) as Array<{
       codImovel: string;
@@ -530,7 +542,12 @@ export class ImoveisService implements OnModuleInit {
     tipo?: string;
     pequenoProdutor?: boolean;
     format?: 'geojson' | 'csv';
-  }): Promise<{ format: 'geojson' | 'csv'; body: string; total: number }> {
+  }): Promise<{
+    format: 'geojson' | 'csv';
+    body: string;
+    total: number;
+    totalCount: number;
+  }> {
     const qb = this.imovelRepo.createQueryBuilder('i');
     if (filtros.municipio) {
       qb.andWhere('LOWER(i.municipio) = LOWER(:municipio)', { municipio: filtros.municipio });
@@ -548,6 +565,7 @@ export class ImoveisService implements OnModuleInit {
     qb.orderBy('i.codImovel', 'ASC').take(500);
     if (filtros.format === 'csv') {
       const items = await qb.getMany();
+      const totalCount = items.length === 500 ? await qb.clone().getCount() : items.length;
       const headers = [
         'codImovel', 'codEstado', 'municipio', 'datCriacao', 'datAtualizacao',
         'numRetificacoes', 'modulosFiscais', 'indTipo', 'desCondicao',
@@ -555,7 +573,9 @@ export class ImoveisService implements OnModuleInit {
       ];
       const escapeCsv = (value: unknown) => {
         let text = '';
-        if (typeof value === 'string') text = value;
+        if (typeof value === 'string') {
+          text = /^[=+\-@]/.test(value) ? `'${value}` : value;
+        }
         else if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
           text = `${value}`;
         } else if (typeof value === 'object' && value !== null) {
@@ -580,12 +600,18 @@ export class ImoveisService implements OnModuleInit {
           ? 'ATIVO_NO_SICAR'
           : 'REQUER_VERIFICACAO_CADASTRAL',
       ].map(escapeCsv).join(','));
-      return { format: 'csv', body: `${headers.join(',')}\r\n${rows.join('\r\n')}`, total: items.length };
+      return {
+        format: 'csv',
+        body: `\uFEFF${headers.join(',')}\r\n${rows.join('\r\n')}`,
+        total: items.length,
+        totalCount,
+      };
     }
 
     const { entities, raw } = await qb
       .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
       .getRawAndEntities();
+    const totalCount = entities.length === 500 ? await qb.clone().getCount() : entities.length;
     const features = entities.map((item, index) => ({
         type: 'Feature',
         geometry: raw[index]?.geometry ?? null,
@@ -616,6 +642,7 @@ export class ImoveisService implements OnModuleInit {
         nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
       }),
       total: features.length,
+      totalCount,
     };
   }
 

@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?erro_defina_DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME:-inovacar_db}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgis_data:/var/lib/postgresql/data
       - ./database/migrations:/docker-entrypoint-initdb.d:ro
@@ -23,7 +23,7 @@ services:
     container_name: inovacar_redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -45,6 +45,7 @@ services:
       DB_NAME: ${DB_NAME:-inovacar_db}
       DB_SSL: ${DB_SSL:-false}
       DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-false}
+      AUDIT_IP_SALT: ${AUDIT_IP_SALT:?erro_defina_AUDIT_IP_SALT}
       REDIS_URL: redis://redis:6379
       CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3000}"
     depends_on:

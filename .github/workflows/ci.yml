@@ -66,4 +66,6 @@ jobs:
           REDIS_HOST: localhost
           REDIS_PORT: 6379
       - run: docker compose --env-file .env.example config --quiet
+        env:
+          AUDIT_IP_SALT: ci_validation_salt_example
       - run: docker build .

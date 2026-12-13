@@ -116,15 +116,8 @@
       maxZoom: 19,
       attribution: '© OpenTopoMap'
     });
-    const googleHybrid = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-      maxNativeZoom: 19,
-      maxZoom: 20,
-      attribution: '© Google'
-    });
-
     L.control.layers({
       'Satélite (Híbrido)': sateliteHibrido,
-      'Google Híbrido / Satélite': googleHybrid,
       'Mapa de Ruas': osm,
       'Topografia / Relevo': topo
     }, null, { position: 'topright' }).addTo(map);

@@ -15,6 +15,7 @@ describe('ImoveisService spatial data', () => {
   const queryBuilder = {
     where: jest.fn().mockReturnThis(),
     orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     skip: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
@@ -83,6 +84,7 @@ describe('ImoveisService spatial data', () => {
     expect(service.obterDicionario()).toHaveLength(13);
     expect(repository.manager.query).toHaveBeenCalledTimes(4);
     expect(cacheService.invalidateByPrefix.mock.calls).toContainEqual(['bbox:']);
+    expect(cacheService.invalidateByPrefix.mock.calls).toContainEqual(['sobreposicoes:']);
     expect(repository.manager.query.mock.calls[0][0]).toContain('ST_GeomFromWKB');
     const importedCodes = repository.manager.query.mock.calls.flatMap((call) =>
       call[1].filter((_: unknown, index: number) => index % 2 === 0 && index < call[1].length - 1),
@@ -150,9 +152,12 @@ describe('ImoveisService spatial data', () => {
       ['PE-TARGET'],
     );
     const sql = repository.manager.query.mock.calls[0][0] as string;
-    expect(sql).toContain('ST_Area(ST_Intersection(a.geom, b.geom)::geography)');
-    expect(sql).toContain('area_sobreposicao_ha > 0.01');
-    expect(sql).toContain('ORDER BY area_sobreposicao_ha DESC');
+    expect(sql).toContain('ST_MakeValid(geom)');
+    expect(sql).toContain('ST_Intersection(a.geom, b.geom) AS geom');
+    expect(sql).toContain('ST_Area(geom::geography) AS area_intersecao_m2');
+    expect(sql).toContain('> 0.01');
+    expect(sql).toContain('ORDER BY "areaSobreposicaoHa" DESC');
+    expect(sql.match(/ST_Intersection/g)).toHaveLength(1);
     expect(result.sobreposicoes).toEqual([{
       codImovel: 'PE-OTHER',
       areaSobreposicaoHa: 0.125,
@@ -205,7 +210,8 @@ describe('ImoveisService spatial data', () => {
   it('applies listing filters, pagination, and preliminary property classification', async () => {
     const item = Object.assign(new Imovel(), {
       codImovel: 'PE-FILTERED',
-      modulosFiscais: 4,
+      numAreaHa: '20.75',
+      modulosFiscais: '4',
       indStatus: 'AT',
     });
     queryBuilder.getManyAndCount.mockResolvedValueOnce([[item], 21]);
@@ -229,7 +235,11 @@ describe('ImoveisService spatial data', () => {
     ]);
     expect(queryBuilder.skip).toHaveBeenCalledWith(20);
     expect(queryBuilder.take).toHaveBeenCalledWith(10);
+    expect(queryBuilder.orderBy).toHaveBeenCalledWith('i.datAtualizacao', 'DESC', 'NULLS LAST');
+    expect(queryBuilder.addOrderBy).toHaveBeenCalledWith('i.codImovel', 'ASC');
     expect(result.meta).toMatchObject({ total: 21, page: 3, limit: 10, totalPages: 3 });
+    expect(result.data[0].numAreaHa).toBe(20.75);
+    expect(result.data[0].modulosFiscais).toBe(4);
     expect(result.data[0].classificacaoFundiaria).toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
     expect(result.sourceCache).toBe('POSTGIS_DB');
     expect(cacheService.set).toHaveBeenCalledWith(
@@ -338,6 +348,37 @@ describe('ImoveisService spatial data', () => {
     expect(result.body).toContain('"PE,""ONE"""');
     expect(result.body).toContain('"Aguardando ""análise"""');
     expect(result.body).toContain('"ACIMA_DE_4_MF","REQUER_VERIFICACAO_CADASTRAL"');
+  });
+
+  it('prefixes CSV output with a UTF-8 BOM and neutralizes formula-leading text cells', async () => {
+    queryBuilder.getMany.mockResolvedValueOnce([Object.assign(new Imovel(), {
+      codImovel: '=1+1',
+      codEstado: '+1+1',
+      municipio: '-1+1',
+      desCondicao: '@HYPERLINK("https://example.test")',
+    })]);
+
+    const result = await service.exportar({ format: 'csv' });
+
+    expect(result.body.charCodeAt(0)).toBe(0xfeff);
+    expect(result.body).toContain("\"'=1+1\"");
+    expect(result.body).toContain("\"'+1+1\"");
+    expect(result.body).toContain("\"'-1+1\"");
+    expect(result.body).toContain("\"'@HYPERLINK(\"\"https://example.test\"\")\"");
+  });
+
+  it('counts matching records when an export reaches the 500-record cap', async () => {
+    queryBuilder.getMany.mockResolvedValueOnce(
+      Array.from({ length: 500 }, (_, index) =>
+        Object.assign(new Imovel(), { codImovel: `PE-${index}` }),
+      ),
+    );
+    queryBuilder.getCount.mockResolvedValueOnce(734);
+
+    const result = await service.exportar({ format: 'csv' });
+
+    expect(queryBuilder.clone).toHaveBeenCalled();
+    expect(result).toMatchObject({ total: 500, totalCount: 734 });
   });
 
   it('degrades health status when PostgreSQL is unavailable and logs the error', async () => {

@@ -1,11 +1,17 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 
 export async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  if (process.env.NODE_ENV === 'production' && !process.env.AUDIT_IP_SALT?.trim()) {
+    throw new Error('AUDIT_IP_SALT é obrigatório em ambiente de produção');
+  }
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.set('trust proxy', 1);
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
@@ -14,14 +20,19 @@ export async function bootstrap() {
         styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
         imgSrc: [
           "'self'",
-          'https://*.tile.openstreetmap.org',
-          'https://server.arcgisonline.com',
           'data:',
+          'https://unpkg.com',
+          'https://*.tile.openstreetmap.org',
+          'https://*.tile.opentopomap.org',
+          'https://server.arcgisonline.com',
         ],
       },
     },
   }));
-  app.enableCors({ origin: process.env.CORS_ORIGIN || 'http://localhost:3000' });
+  app.enableCors({
+    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+    exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
+  });
   app.useGlobalPipes(new ValidationPipe({
     transform: true,
     whitelist: true,
