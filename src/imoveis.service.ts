@@ -537,6 +537,7 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async exportar(filtros: {
+    cod_imovel?: string;
     municipio?: string;
     status?: string;
     tipo?: string;
@@ -549,6 +550,11 @@ export class ImoveisService implements OnModuleInit {
     totalCount: number;
   }> {
     const qb = this.imovelRepo.createQueryBuilder('i');
+    const codImovel = filtros.cod_imovel?.trim();
+    const hasCodImovel = codImovel !== undefined;
+    if (hasCodImovel) {
+      qb.where('i.codImovel = :codImovel', { codImovel });
+    }
     if (filtros.municipio) {
       qb.andWhere('LOWER(i.municipio) = LOWER(:municipio)', { municipio: filtros.municipio });
     }
@@ -562,10 +568,15 @@ export class ImoveisService implements OnModuleInit {
       qb.andWhere('i.modulosFiscais <= :maxModulos', { maxModulos: 4 });
     }
 
-    qb.orderBy('i.codImovel', 'ASC').take(500);
+    qb.orderBy('i.codImovel', 'ASC').take(hasCodImovel ? 1 : 500);
     if (filtros.format === 'csv') {
       const items = await qb.getMany();
-      const totalCount = items.length === 500 ? await qb.clone().getCount() : items.length;
+      if (hasCodImovel && items.length === 0) {
+        throw new NotFoundException(`Imóvel com código ${codImovel} não encontrado.`);
+      }
+      const totalCount = !hasCodImovel && items.length === 500
+        ? await qb.clone().getCount()
+        : items.length;
       const headers = [
         'codImovel', 'codEstado', 'municipio', 'datCriacao', 'datAtualizacao',
         'numRetificacoes', 'modulosFiscais', 'indTipo', 'desCondicao',
@@ -611,7 +622,12 @@ export class ImoveisService implements OnModuleInit {
     const { entities, raw } = await qb
       .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
       .getRawAndEntities();
-    const totalCount = entities.length === 500 ? await qb.clone().getCount() : entities.length;
+    if (hasCodImovel && entities.length === 0) {
+      throw new NotFoundException(`Imóvel com código ${codImovel} não encontrado.`);
+    }
+    const totalCount = !hasCodImovel && entities.length === 500
+      ? await qb.clone().getCount()
+      : entities.length;
     const features = entities.map((item, index) => ({
         type: 'Feature',
         geometry: raw[index]?.geometry ?? null,

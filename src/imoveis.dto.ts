@@ -92,6 +92,10 @@ export class BboxQueryDto {
 export class ExportQueryDto {
   @IsOptional()
   @IsString()
+  cod_imovel?: string;
+
+  @IsOptional()
+  @IsString()
   municipio?: string;
 
   @IsOptional()
