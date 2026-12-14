@@ -344,12 +344,13 @@
       if (filters.status) params.set('status', filters.status);
       if (filters.tipo) params.set('tipo', filters.tipo);
       if (filters.classificacaoFundiaria) params.set('classificacaoFundiaria', filters.classificacaoFundiaria);
-      if (filters.busca) {
+      const busca = filters.busca.trim();
+      if (busca) {
         const codImovelPattern = /^[A-Z]{2}-\d{7}-[A-Z0-9]{32}$/i;
-        if (codImovelPattern.test(filters.busca)) {
-          params.set('codImovel', filters.busca);
+        if (codImovelPattern.test(busca)) {
+          params.set('cod_imovel', busca);
         } else {
-          params.set('busca', filters.busca);
+          params.set('busca', busca);
         }
       }
       window.location.href = '/api/v1/imoveis/export?' + params.toString();
@@ -359,7 +360,10 @@
     document.getElementById('prev').addEventListener('click', () => { if (page > 1) { page -= 1; carregarImoveis(); } });
     document.getElementById('next').addEventListener('click', () => { page += 1; carregarImoveis(); });
     document.getElementById('exportGeo').addEventListener('click', () => exportUrl('geojson'));
-    document.getElementById('exportCsv').addEventListener('click', () => exportUrl('csv'));
+    document.getElementById('exportCsv').addEventListener('click', (event) => {
+      event.preventDefault();
+      exportUrl('csv');
+    });
 
     carregarImoveis();
     atualizarHealth();
