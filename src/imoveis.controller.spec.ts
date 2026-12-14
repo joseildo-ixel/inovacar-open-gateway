@@ -84,10 +84,12 @@ describe('ImoveisController', () => {
 
     expect(service.exportar).toHaveBeenCalledWith({
       cod_imovel: undefined,
+      busca: undefined,
       municipio: 'Palmares',
       status: 'AT',
       tipo: undefined,
       pequenoProdutor: undefined,
+      classificacaoFundiaria: undefined,
       format: 'csv',
     });
     expect(response.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
@@ -136,30 +138,39 @@ describe('ImoveisController', () => {
     await expect(controller.exportCsv({} as never, response as never, request as never)).resolves.toBe(body);
     expect(service.exportar).toHaveBeenLastCalledWith({
       cod_imovel: undefined,
+      busca: undefined,
       municipio: undefined,
       status: undefined,
       tipo: undefined,
       pequenoProdutor: undefined,
+      classificacaoFundiaria: undefined,
       format: 'csv',
     });
   });
 
-  it('passes cod_imovel through the CSV export route', async () => {
+  it('passes codImovel and active filters through the CSV export route', async () => {
     const codImovel = ' PE-2610004-0421D88039B34EC39046266F97 ';
     service.exportar.mockResolvedValueOnce({ format: 'csv', body: 'csv', total: 1 });
 
     await expect(controller.exportCsv(
-      { cod_imovel: codImovel } as never,
+      {
+        codImovel,
+        indStatus: 'AT',
+        indTipo: 'IRU',
+        classificacaoFundiaria: 'PEQUENA_PROPRIEDADE_ATE_4_MF',
+      } as never,
       response as never,
       request as never,
     )).resolves.toBe('csv');
 
     expect(service.exportar).toHaveBeenCalledWith({
       cod_imovel: codImovel,
+      busca: undefined,
       municipio: undefined,
-      status: undefined,
-      tipo: undefined,
+      status: 'AT',
+      tipo: 'IRU',
       pequenoProdutor: undefined,
+      classificacaoFundiaria: 'PEQUENA_PROPRIEDADE_ATE_4_MF',
       format: 'csv',
     });
   });

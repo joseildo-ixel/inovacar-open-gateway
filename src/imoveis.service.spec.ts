@@ -372,6 +372,69 @@ describe('ImoveisService spatial data', () => {
     expect(rows[1]).toContain('"PE-EXACT"');
   });
 
+  it('exports only the exact requested property in GeoJSON with the active filters', async () => {
+    const codImovel = 'PE-2610004-0421D88039B34EC39046266F49BF6C97';
+    const item = Object.assign(new Imovel(), {
+      codImovel,
+      codEstado: 'PE',
+      municipio: 'Palmares',
+      modulosFiscais: 0.0904,
+      indStatus: 'AT',
+      indTipo: 'IRU',
+    });
+    queryBuilder.getRawAndEntities.mockResolvedValueOnce({
+      entities: [item],
+      raw: [{ geometry: null }],
+    });
+
+    const result = await service.exportar({
+      codImovel,
+      status: 'AT',
+      tipo: 'IRU',
+      classificacaoFundiaria: 'PEQUENA_PROPRIEDADE_ATE_4_MF',
+      format: 'geojson',
+    });
+    const featureCollection = JSON.parse(result.body);
+
+    expect(queryBuilder.where).toHaveBeenCalledWith(
+      'i.codImovel = :codImovel',
+      { codImovel },
+    );
+    expect(queryBuilder.andWhere.mock.calls).toEqual([
+      ['i.indStatus = :status', { status: 'AT' }],
+      ['i.indTipo = :tipo', { tipo: 'IRU' }],
+      ['i.modulosFiscais <= :maxModulos', { maxModulos: 4 }],
+    ]);
+    expect(queryBuilder.take).toHaveBeenCalledWith(1);
+    expect(result.total).toBe(1);
+    expect(featureCollection.features).toHaveLength(1);
+    expect(featureCollection.features[0].properties.codImovel).toBe(codImovel);
+  });
+
+  it('applies validated PostGIS bounding boxes to listing and export queries', async () => {
+    const bbox = { minLon: -35.6, minLat: -8.8, maxLon: -35.5, maxLat: -8.7 };
+    queryBuilder.getMany.mockResolvedValueOnce([]);
+
+    await service.exportar({ ...bbox, format: 'csv' });
+
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+      'ST_Intersects(i.geom, ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))',
+      bbox,
+    );
+    await service.listarGranular(bbox);
+    expect(queryBuilder.andWhere).toHaveBeenLastCalledWith(
+      'ST_Intersects(i.geom, ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))',
+      bbox,
+    );
+
+    await expect(service.listarGranular({
+      minLon: bbox.minLon,
+      minLat: bbox.minLat,
+      maxLon: bbox.minLon,
+      maxLat: bbox.maxLat,
+    })).rejects.toThrow('A bbox precisa ter minLon < maxLon');
+  });
+
   it('returns 404 when an exact CSV export code does not exist', async () => {
     queryBuilder.getMany.mockResolvedValueOnce([]);
 

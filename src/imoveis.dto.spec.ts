@@ -39,6 +39,23 @@ describe('Imoveis query DTO transformations', () => {
     expect(plainToInstance(ExportQueryDto, {}).format).toBe('geojson');
     expect(plainToInstance(ExportQueryDto, { format: 'csv' }).format).toBe('csv');
     expect(plainToInstance(ExportQueryDto, { cod_imovel: 'PE-TEST' }).cod_imovel).toBe('PE-TEST');
+    expect(plainToInstance(ExportQueryDto, {
+      codImovel: 'PE-TEST',
+      indStatus: 'at',
+      indTipo: 'iru',
+      classificacaoFundiaria: 'PEQUENA_PROPRIEDADE_ATE_4_MF',
+    })).toMatchObject({
+      codImovel: 'PE-TEST',
+      indStatus: 'AT',
+      indTipo: 'IRU',
+      classificacaoFundiaria: 'PEQUENA_PROPRIEDADE_ATE_4_MF',
+    });
+    expect(plainToInstance(ExportQueryDto, {
+      minLon: '-35.6',
+      minLat: '-8.8',
+      maxLon: '-35.5',
+      maxLat: '-8.7',
+    })).toMatchObject({ minLon: -35.6, minLat: -8.8, maxLon: -35.5, maxLat: -8.7 });
     expect(plainToInstance(BboxQueryDto, {
       minLon: '-35.6',
       minLat: '-8.8',

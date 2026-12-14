@@ -29,6 +29,38 @@ export class PaginationQueryDto {
   municipio?: string;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  minLon?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  minLat?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  maxLon?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  maxLat?: number;
+
+  @IsOptional()
+  @IsString()
+  codImovel?: string;
+
+  @IsOptional()
   @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
   @IsString()
   @IsIn(['AT', 'PE', 'SU', 'CA'])
@@ -37,8 +69,24 @@ export class PaginationQueryDto {
   @IsOptional()
   @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
   @IsString()
+  @IsIn(['AT', 'PE', 'SU', 'CA'])
+  indStatus?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
+  @IsString()
   @IsIn(['IRU', 'AST', 'PCT'])
   tipo?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
+  @IsString()
+  @IsIn(['IRU', 'AST', 'PCT'])
+  indTipo?: string;
+
+  @IsOptional()
+  @IsIn(['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'])
+  classificacaoFundiaria?: string;
 
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true')
@@ -92,11 +140,53 @@ export class BboxQueryDto {
 export class ExportQueryDto {
   @IsOptional()
   @IsString()
+  codImovel?: string;
+
+  @IsOptional()
+  @IsString()
   cod_imovel?: string;
 
   @IsOptional()
   @IsString()
+  busca?: string;
+
+  @IsOptional()
+  @IsString()
   municipio?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  minLon?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  minLat?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  maxLon?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  maxLat?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
+  @IsString()
+  @IsIn(['AT', 'PE', 'SU', 'CA'])
+  indStatus?: string;
 
   @IsOptional()
   @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
@@ -108,7 +198,17 @@ export class ExportQueryDto {
   @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
   @IsString()
   @IsIn(['IRU', 'AST', 'PCT'])
+  indTipo?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)
+  @IsString()
+  @IsIn(['IRU', 'AST', 'PCT'])
   tipo?: string;
+
+  @IsOptional()
+  @IsIn(['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'])
+  classificacaoFundiaria?: string;
 
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true')

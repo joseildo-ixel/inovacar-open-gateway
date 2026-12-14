@@ -64,7 +64,11 @@
           <option value="">Todos os status</option><option value="AT">AT - Ativo</option><option value="PE">PE - Pendente</option><option value="SU">SU - Suspenso</option><option value="CA">CA - Cancelado</option>
         </select>
         <select id="tipoFilter" aria-label="Tipo"><option value="">Todos os tipos</option><option value="IRU">IRU</option><option value="AST">AST</option><option value="PCT">PCT</option></select>
-        <select id="produtorFilter" aria-label="Critério fundiário preliminar"><option value="">Todos os imóveis</option><option value="true">Até 4 MF (critério fundiário preliminar)</option></select>
+        <select id="classificacaoFilter" aria-label="Classificação fundiária">
+          <option value="">Todas as classificações</option>
+          <option value="PEQUENA_PROPRIEDADE_ATE_4_MF">Até 4 MF (critério fundiário preliminar)</option>
+          <option value="ACIMA_DE_4_MF">Acima de 4 MF</option>
+        </select>
         <input id="buscaFilter" placeholder="Buscar código CAR" />
         <button id="buscar" type="button">Buscar</button>
       </div>
@@ -200,7 +204,7 @@
       return {
         status: document.getElementById('statusFilter').value,
         tipo: document.getElementById('tipoFilter').value,
-        pequenoProdutor: document.getElementById('produtorFilter').value,
+        classificacaoFundiaria: document.getElementById('classificacaoFilter').value,
         busca: document.getElementById('buscaFilter').value.trim()
       };
     }
@@ -211,7 +215,7 @@
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (filters.status) params.set('status', filters.status);
       if (filters.tipo) params.set('tipo', filters.tipo);
-      if (filters.pequenoProdutor) params.set('pequenoProdutor', filters.pequenoProdutor);
+      if (filters.classificacaoFundiaria) params.set('classificacaoFundiaria', filters.classificacaoFundiaria);
       if (filters.busca) params.set('busca', filters.busca);
       try {
         const response = await fetch('/api/v1/imoveis?' + params.toString());
@@ -339,7 +343,15 @@
       const params = new URLSearchParams({ format });
       if (filters.status) params.set('status', filters.status);
       if (filters.tipo) params.set('tipo', filters.tipo);
-      if (filters.pequenoProdutor) params.set('pequenoProdutor', filters.pequenoProdutor);
+      if (filters.classificacaoFundiaria) params.set('classificacaoFundiaria', filters.classificacaoFundiaria);
+      if (filters.busca) {
+        const codImovelPattern = /^[A-Z]{2}-\d{7}-[A-Z0-9]{32}$/i;
+        if (codImovelPattern.test(filters.busca)) {
+          params.set('codImovel', filters.busca);
+        } else {
+          params.set('busca', filters.busca);
+        }
+      }
       window.location.href = '/api/v1/imoveis/export?' + params.toString();
     }
 

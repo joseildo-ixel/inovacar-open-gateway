@@ -63,9 +63,17 @@ export class ImoveisController {
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou paginação inválidos.' })
   @ApiInternalServerErrorResponse({ description: 'Erro interno ao consultar imóveis.' })
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'minLon', required: false, type: Number, example: -35.6 })
+  @ApiQuery({ name: 'minLat', required: false, type: Number, example: -8.8 })
+  @ApiQuery({ name: 'maxLon', required: false, type: Number, example: -35.5 })
+  @ApiQuery({ name: 'maxLat', required: false, type: Number, example: -8.7 })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'indStatus', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
   @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'indTipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'codImovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
   @ApiQuery({ name: 'busca', required: false, example: 'PE-2610004' })
+  @ApiQuery({ name: 'classificacaoFundiaria', required: false, enum: ['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'] })
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 50 })
@@ -105,9 +113,18 @@ export class ImoveisController {
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou formato inválidos.' })
   @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'minLon', required: false, type: Number, example: -35.6 })
+  @ApiQuery({ name: 'minLat', required: false, type: Number, example: -8.8 })
+  @ApiQuery({ name: 'maxLon', required: false, type: Number, example: -35.5 })
+  @ApiQuery({ name: 'maxLat', required: false, type: Number, example: -8.7 })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'indStatus', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
   @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'indTipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'codImovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
   @ApiQuery({ name: 'cod_imovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
+  @ApiQuery({ name: 'busca', required: false, example: 'PE-2610004' })
+  @ApiQuery({ name: 'classificacaoFundiaria', required: false, enum: ['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'] })
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   @ApiQuery({ name: 'format', required: false, enum: ['geojson', 'csv'], example: 'geojson' })
   async export(
@@ -125,9 +142,18 @@ export class ImoveisController {
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
   @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'minLon', required: false, type: Number, example: -35.6 })
+  @ApiQuery({ name: 'minLat', required: false, type: Number, example: -8.8 })
+  @ApiQuery({ name: 'maxLon', required: false, type: Number, example: -35.5 })
+  @ApiQuery({ name: 'maxLat', required: false, type: Number, example: -8.7 })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'indStatus', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
   @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'indTipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'codImovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
   @ApiQuery({ name: 'cod_imovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
+  @ApiQuery({ name: 'busca', required: false, example: 'PE-2610004' })
+  @ApiQuery({ name: 'classificacaoFundiaria', required: false, enum: ['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'] })
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   exportGeoJson(
     @Query() query: ExportQueryDto,
@@ -145,9 +171,18 @@ export class ImoveisController {
   @ApiNotFoundResponse({ description: 'Imóvel não encontrado na base pública.' })
   @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'minLon', required: false, type: Number, example: -35.6 })
+  @ApiQuery({ name: 'minLat', required: false, type: Number, example: -8.8 })
+  @ApiQuery({ name: 'maxLon', required: false, type: Number, example: -35.5 })
+  @ApiQuery({ name: 'maxLat', required: false, type: Number, example: -8.7 })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'indStatus', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
   @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'indTipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'codImovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
   @ApiQuery({ name: 'cod_imovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
+  @ApiQuery({ name: 'busca', required: false, example: 'PE-2610004' })
+  @ApiQuery({ name: 'classificacaoFundiaria', required: false, enum: ['PEQUENA_PROPRIEDADE_ATE_4_MF', 'ACIMA_DE_4_MF'] })
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   exportCsv(
     @Query() query: ExportQueryDto,
@@ -183,11 +218,17 @@ export class ImoveisController {
     request: Request,
   ) {
     const exportResult = await this.imoveisService.exportar({
-      cod_imovel: query.cod_imovel,
+      cod_imovel: query.codImovel ?? query.cod_imovel,
+      busca: query.busca,
       municipio: query.municipio,
-      status: query.status,
-      tipo: query.tipo,
+      minLon: query.minLon,
+      minLat: query.minLat,
+      maxLon: query.maxLon,
+      maxLat: query.maxLat,
+      status: query.status ?? query.indStatus,
+      tipo: query.tipo ?? query.indTipo,
       pequenoProdutor: query.pequenoProdutor,
+      classificacaoFundiaria: query.classificacaoFundiaria,
       format,
     });
     const ip = request.ip || '0.0.0.0';
@@ -199,11 +240,17 @@ export class ImoveisController {
       .digest('hex')
       .slice(0, 16);
     const filters = {
-      cod_imovel: query.cod_imovel,
+      cod_imovel: query.codImovel ?? query.cod_imovel,
+      busca: query.busca,
       municipio: query.municipio,
-      status: query.status,
-      tipo: query.tipo,
+      minLon: query.minLon,
+      minLat: query.minLat,
+      maxLon: query.maxLon,
+      maxLat: query.maxLat,
+      status: query.status ?? query.indStatus,
+      tipo: query.tipo ?? query.indTipo,
       pequenoProdutor: query.pequenoProdutor,
+      classificacaoFundiaria: query.classificacaoFundiaria,
       format,
     };
     this.logger.log(JSON.stringify({
