@@ -350,6 +350,41 @@ describe('ImoveisService spatial data', () => {
     expect(result.body).toContain('"ACIMA_DE_4_MF","REQUER_VERIFICACAO_CADASTRAL"');
   });
 
+  it('exports only the exact requested property in CSV without the default 500-row limit', async () => {
+    const item = Object.assign(new Imovel(), {
+      codImovel: 'PE-EXACT',
+      codEstado: 'PE',
+      municipio: 'Palmares',
+    });
+    queryBuilder.getMany.mockResolvedValueOnce([item]);
+
+    const result = await service.exportar({ cod_imovel: '  PE-EXACT  ', format: 'csv' });
+    const rows = result.body.replace(/^\uFEFF/, '').trimEnd().split('\r\n');
+
+    expect(queryBuilder.where).toHaveBeenCalledWith(
+      'i.codImovel = :codImovel',
+      { codImovel: 'PE-EXACT' },
+    );
+    expect(queryBuilder.take).toHaveBeenCalledWith(1);
+    expect(queryBuilder.clone).not.toHaveBeenCalled();
+    expect(result.total).toBe(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toContain('"PE-EXACT"');
+  });
+
+  it('returns 404 when an exact CSV export code does not exist', async () => {
+    queryBuilder.getMany.mockResolvedValueOnce([]);
+
+    await expect(service.exportar({ cod_imovel: 'PE-MISSING', format: 'csv' }))
+      .rejects.toThrow('não encontrado');
+
+    expect(queryBuilder.where).toHaveBeenCalledWith(
+      'i.codImovel = :codImovel',
+      { codImovel: 'PE-MISSING' },
+    );
+    expect(queryBuilder.take).toHaveBeenCalledWith(1);
+  });
+
   it('prefixes CSV output with a UTF-8 BOM and neutralizes formula-leading text cells', async () => {
     queryBuilder.getMany.mockResolvedValueOnce([Object.assign(new Imovel(), {
       codImovel: '=1+1',

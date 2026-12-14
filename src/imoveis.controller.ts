@@ -107,6 +107,7 @@ export class ImoveisController {
   @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
   @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
   @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'cod_imovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   @ApiQuery({ name: 'format', required: false, enum: ['geojson', 'csv'], example: 'geojson' })
   async export(
@@ -115,6 +116,45 @@ export class ImoveisController {
     @Req() request: Request,
   ) {
     return this.responderExport(query, query.format, response, request);
+  }
+
+  @Get('imoveis/geojson')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Exporta até 500 imóveis no formato GeoJSON' })
+  @ApiOkResponse({ description: 'Arquivo de exportação GeoJSON (FeatureCollection).' })
+  @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
+  @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'cod_imovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
+  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
+  exportGeoJson(
+    @Query() query: ExportQueryDto,
+    @Res({ passthrough: true }) response: Response,
+    @Req() request: Request,
+  ) {
+    return this.responderExport(query, 'geojson', response, request);
+  }
+
+  @Get('imoveis/csv')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Exporta até 500 imóveis no formato CSV' })
+  @ApiOkResponse({ description: 'Arquivo de exportação CSV.' })
+  @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
+  @ApiNotFoundResponse({ description: 'Imóvel não encontrado na base pública.' })
+  @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
+  @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
+  @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
+  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
+  @ApiQuery({ name: 'cod_imovel', required: false, example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97' })
+  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
+  exportCsv(
+    @Query() query: ExportQueryDto,
+    @Res({ passthrough: true }) response: Response,
+    @Req() request: Request,
+  ) {
+    return this.responderExport(query, 'csv', response, request);
   }
 
   @Get('imoveis/:codImovel/sobreposicoes')
@@ -136,42 +176,6 @@ export class ImoveisController {
     return this.imoveisService.obterSobreposicoes(codImovel);
   }
 
-  @Get('imoveis/geojson')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @ApiOperation({ summary: 'Exporta até 500 imóveis no formato GeoJSON' })
-  @ApiOkResponse({ description: 'Arquivo de exportação GeoJSON (FeatureCollection).' })
-  @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
-  @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
-  @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
-  @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
-  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
-  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
-  exportGeoJson(
-    @Query() query: ExportQueryDto,
-    @Res({ passthrough: true }) response: Response,
-    @Req() request: Request,
-  ) {
-    return this.responderExport(query, 'geojson', response, request);
-  }
-
-  @Get('imoveis/csv')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @ApiOperation({ summary: 'Exporta até 500 imóveis no formato CSV' })
-  @ApiOkResponse({ description: 'Arquivo de exportação CSV.' })
-  @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
-  @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
-  @ApiQuery({ name: 'municipio', required: false, example: 'Palmares' })
-  @ApiQuery({ name: 'status', required: false, enum: ['AT', 'PE', 'SU', 'CA'] })
-  @ApiQuery({ name: 'tipo', required: false, enum: ['IRU', 'AST', 'PCT'] })
-  @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
-  exportCsv(
-    @Query() query: ExportQueryDto,
-    @Res({ passthrough: true }) response: Response,
-    @Req() request: Request,
-  ) {
-    return this.responderExport(query, 'csv', response, request);
-  }
-
   private async responderExport(
     query: ExportQueryDto,
     format: 'geojson' | 'csv',
@@ -179,6 +183,7 @@ export class ImoveisController {
     request: Request,
   ) {
     const exportResult = await this.imoveisService.exportar({
+      cod_imovel: query.cod_imovel,
       municipio: query.municipio,
       status: query.status,
       tipo: query.tipo,
@@ -194,6 +199,7 @@ export class ImoveisController {
       .digest('hex')
       .slice(0, 16);
     const filters = {
+      cod_imovel: query.cod_imovel,
       municipio: query.municipio,
       status: query.status,
       tipo: query.tipo,

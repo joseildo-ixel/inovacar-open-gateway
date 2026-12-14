@@ -1,4 +1,5 @@
 import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { BboxQueryDto, ExportQueryDto, PaginationQueryDto } from './imoveis.dto';
 
 describe('Imoveis query DTO transformations', () => {
@@ -37,11 +38,23 @@ describe('Imoveis query DTO transformations', () => {
   it('normalizes export format defaults and numeric bounding-box parameters', () => {
     expect(plainToInstance(ExportQueryDto, {}).format).toBe('geojson');
     expect(plainToInstance(ExportQueryDto, { format: 'csv' }).format).toBe('csv');
+    expect(plainToInstance(ExportQueryDto, { cod_imovel: 'PE-TEST' }).cod_imovel).toBe('PE-TEST');
     expect(plainToInstance(BboxQueryDto, {
       minLon: '-35.6',
       minLat: '-8.8',
       maxLon: '-35.5',
       maxLat: '-8.7',
     }).minLon).toBe(-35.6);
+  });
+
+  it('keeps cod_imovel whitelisted and validates it as a string', async () => {
+    const query = plainToInstance(ExportQueryDto, { cod_imovel: 'PE-TEST' });
+
+    await expect(validate(query, { whitelist: true, forbidNonWhitelisted: true }))
+      .resolves.toHaveLength(0);
+    await expect(validate(
+      plainToInstance(ExportQueryDto, { cod_imovel: 123 }),
+      { whitelist: true, forbidNonWhitelisted: true },
+    )).resolves.toHaveLength(1);
   });
 });
