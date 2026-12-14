@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
 import csv = require('csv-parser');
@@ -21,6 +21,23 @@ interface GeoPackageData {
 }
 
 type ClassificacaoFundiaria = 'PEQUENA_PROPRIEDADE_ATE_4_MF' | 'ACIMA_DE_4_MF';
+
+interface FiltrosImoveis {
+  codImovel?: string;
+  cod_imovel?: string;
+  municipio?: string;
+  minLon?: number | string;
+  minLat?: number | string;
+  maxLon?: number | string;
+  maxLat?: number | string;
+  status?: string;
+  indStatus?: string;
+  tipo?: string;
+  indTipo?: string;
+  busca?: string;
+  pequenoProdutor?: boolean;
+  classificacaoFundiaria?: string;
+}
 
 const classificarFundiariamente = (modulosFiscais: number): ClassificacaoFundiaria =>
   modulosFiscais <= 4 ? 'PEQUENA_PROPRIEDADE_ATE_4_MF' : 'ACIMA_DE_4_MF';
@@ -310,18 +327,34 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async listarGranular(filtros: {
+    codImovel?: string;
     municipio?: string;
+    minLon?: number | string;
+    minLat?: number | string;
+    maxLon?: number | string;
+    maxLat?: number | string;
     status?: string;
+    indStatus?: string;
     tipo?: string;
+    indTipo?: string;
     busca?: string;
     pequenoProdutor?: boolean;
+    classificacaoFundiaria?: string;
     page?: number;
     limit?: number;
   }) {
     const startedAt = Date.now();
     const page = Math.min(500, Math.max(1, Number(filtros.page) || 1));
     const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
-    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || 'all'}:${filtros.tipo || 'all'}:${filtros.busca || 'all'}:${Boolean(filtros.pequenoProdutor)}:${page}:${limit}`;
+    const buscaKey = filtros.codImovel ? `exact:${filtros.codImovel}` : filtros.busca || 'all';
+    const classificacaoKey = filtros.classificacaoFundiaria
+      ? `:${filtros.classificacaoFundiaria}`
+      : '';
+    const bboxKey = [filtros.minLon, filtros.minLat, filtros.maxLon, filtros.maxLat]
+      .some((coordinate) => coordinate !== undefined)
+      ? `:bbox:${filtros.minLon}:${filtros.minLat}:${filtros.maxLon}:${filtros.maxLat}`
+      : '';
+    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || filtros.indStatus || 'all'}:${filtros.tipo || filtros.indTipo || 'all'}:${buscaKey}:${Boolean(filtros.pequenoProdutor)}${classificacaoKey}${bboxKey}:${page}:${limit}`;
 
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
@@ -330,21 +363,7 @@ export class ImoveisService implements OnModuleInit {
 
     const qb = this.imovelRepo.createQueryBuilder('i');
 
-    if (filtros.municipio) {
-      qb.andWhere('LOWER(i.municipio) = LOWER(:municipio)', { municipio: filtros.municipio });
-    }
-    if (filtros.status) {
-      qb.andWhere('i.indStatus = :status', { status: filtros.status.toUpperCase() });
-    }
-    if (filtros.tipo) {
-      qb.andWhere('i.indTipo = :tipo', { tipo: filtros.tipo.toUpperCase() });
-    }
-    if (filtros.busca) {
-      qb.andWhere('LOWER(i.codImovel) LIKE LOWER(:busca)', { busca: `%${filtros.busca}%` });
-    }
-    if (filtros.pequenoProdutor) {
-      qb.andWhere('i.modulosFiscais <= :maxModulos', { maxModulos: 4 });
-    }
+    this.aplicarFiltros(qb, filtros);
 
     const [items, total] = await qb
       .orderBy('i.datAtualizacao', 'DESC', 'NULLS LAST')
@@ -537,11 +556,20 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async exportar(filtros: {
+    codImovel?: string;
     cod_imovel?: string;
     municipio?: string;
+    minLon?: number | string;
+    minLat?: number | string;
+    maxLon?: number | string;
+    maxLat?: number | string;
     status?: string;
+    indStatus?: string;
     tipo?: string;
+    indTipo?: string;
+    busca?: string;
     pequenoProdutor?: boolean;
+    classificacaoFundiaria?: string;
     format?: 'geojson' | 'csv';
   }): Promise<{
     format: 'geojson' | 'csv';
@@ -550,23 +578,12 @@ export class ImoveisService implements OnModuleInit {
     totalCount: number;
   }> {
     const qb = this.imovelRepo.createQueryBuilder('i');
-    const codImovel = filtros.cod_imovel?.trim();
-    const hasCodImovel = codImovel !== undefined;
+    const codImovel = (filtros.codImovel ?? filtros.cod_imovel)?.trim();
+    const hasCodImovel = Boolean(codImovel);
     if (hasCodImovel) {
       qb.where('i.codImovel = :codImovel', { codImovel });
     }
-    if (filtros.municipio) {
-      qb.andWhere('LOWER(i.municipio) = LOWER(:municipio)', { municipio: filtros.municipio });
-    }
-    if (filtros.status) {
-      qb.andWhere('i.indStatus = :status', { status: filtros.status.toUpperCase() });
-    }
-    if (filtros.tipo) {
-      qb.andWhere('i.indTipo = :tipo', { tipo: filtros.tipo.toUpperCase() });
-    }
-    if (filtros.pequenoProdutor) {
-      qb.andWhere('i.modulosFiscais <= :maxModulos', { maxModulos: 4 });
-    }
+    this.aplicarFiltros(qb, filtros, hasCodImovel);
 
     qb.orderBy('i.codImovel', 'ASC').take(hasCodImovel ? 1 : 500);
     if (filtros.format === 'csv') {
@@ -574,6 +591,7 @@ export class ImoveisService implements OnModuleInit {
       if (hasCodImovel && items.length === 0) {
         throw new NotFoundException(`Imóvel com código ${codImovel} não encontrado.`);
       }
+
       const totalCount = !hasCodImovel && items.length === 500
         ? await qb.clone().getCount()
         : items.length;
@@ -660,6 +678,54 @@ export class ImoveisService implements OnModuleInit {
       total: features.length,
       totalCount,
     };
+  }
+
+  private aplicarFiltros(
+    qb: SelectQueryBuilder<Imovel>,
+    filtros: FiltrosImoveis,
+    codImovelAplicado = false,
+  ) {
+    const codImovel = (filtros.codImovel ?? filtros.cod_imovel)?.trim();
+    if (filtros.municipio) {
+      qb.andWhere('LOWER(i.municipio) = LOWER(:municipio)', { municipio: filtros.municipio });
+    }
+    const hasBbox = [filtros.minLon, filtros.minLat, filtros.maxLon, filtros.maxLat]
+      .some((coordinate) => coordinate !== undefined);
+    if (hasBbox) {
+      const minLon = this.parseCoordinate(filtros.minLon, 'minLon', -180, 180);
+      const minLat = this.parseCoordinate(filtros.minLat, 'minLat', -90, 90);
+      const maxLon = this.parseCoordinate(filtros.maxLon, 'maxLon', -180, 180);
+      const maxLat = this.parseCoordinate(filtros.maxLat, 'maxLat', -90, 90);
+      if (minLon >= maxLon || minLat >= maxLat) {
+        throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
+      }
+      qb.andWhere(
+        'ST_Intersects(i.geom, ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))',
+        { minLon, minLat, maxLon, maxLat },
+      );
+    }
+    const status = filtros.status ?? filtros.indStatus;
+    if (status) {
+      qb.andWhere('i.indStatus = :status', { status: status.toUpperCase() });
+    }
+    const tipo = filtros.tipo ?? filtros.indTipo;
+    if (tipo) {
+      qb.andWhere('i.indTipo = :tipo', { tipo: tipo.toUpperCase() });
+    }
+    if (!codImovelAplicado && codImovel) {
+      qb.andWhere('i.codImovel = :codImovel', { codImovel });
+    } else if (!codImovelAplicado && filtros.busca?.trim()) {
+      qb.andWhere('LOWER(i.codImovel) LIKE LOWER(:busca)', {
+        busca: `%${filtros.busca.trim()}%`,
+      });
+    }
+    if (filtros.pequenoProdutor ||
+      filtros.classificacaoFundiaria === 'PEQUENA_PROPRIEDADE_ATE_4_MF') {
+      qb.andWhere('i.modulosFiscais <= :maxModulos', { maxModulos: 4 });
+    }
+    if (filtros.classificacaoFundiaria === 'ACIMA_DE_4_MF') {
+      qb.andWhere('i.modulosFiscais > :maxModulos', { maxModulos: 4 });
+    }
   }
 
   async obterEstatisticas() {

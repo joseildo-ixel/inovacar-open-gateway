@@ -91,8 +91,8 @@ Swagger interativo: [http://localhost:3000/api/docs](http://localhost:3000/api/d
 | `GET /api/v1/imoveis?municipio=Palmares&status=AT&page=1&limit=20` | Consulta paginada; filtros `municipio`, `status` e `pequenoProdutor=true` (até 4 MF, critério fundiário preliminar; não determina elegibilidade ao PRONAF) |
 | `GET /api/v1/imoveis/bbox?minLon=-35.9&minLat=-8.9&maxLon=-35.3&maxLat=-8.5` | Imóveis que intersectam a caixa delimitadora em longitude/latitude |
 | `GET /api/v1/imoveis/:codImovel/sobreposicoes` | Áreas de interseção indicativas com outros imóveis, em hectares e percentual |
-| `GET /api/v1/imoveis/geojson` | Exportação de até 500 imóveis em GeoJSON |
-| `GET /api/v1/imoveis/csv` | Exportação de até 500 imóveis em CSV |
+| `GET /api/v1/imoveis/geojson?codImovel=...&status=AT&tipo=IRU&classificacaoFundiaria=...` | Exportação filtrada de até 500 imóveis em GeoJSON |
+| `GET /api/v1/imoveis/csv?codImovel=...&status=AT&tipo=IRU&classificacaoFundiaria=...` | Exportação filtrada de até 500 imóveis em CSV |
 | `GET /api/v1/compliance/{codImovel}` | Parecer indicativo preliminar da situação cadastral no SICAR |
 
 As respostas de sobreposição informam a origem do cache e incluem ressalvas sobre precisão e caráter indicativo. A API aplica cabeçalhos HTTP de segurança com Helmet e rate limiting global de 60 requisições por minuto; a exportação tem limite específico de 10 requisições por minuto.
@@ -107,6 +107,13 @@ Exemplos de resposta para o mesmo imóvel público de Palmares. O campo `geom` f
 
 ```bash
 curl "http://localhost:3000/api/v1/imoveis?busca=PE-2610004-0421D88039B34EC39046266F49BF6C97&page=1&limit=1"
+```
+
+Os botões de exportação preservam os filtros atuais da tela. Um código CAR completo é enviado como `codImovel` e aplicado como correspondência exata; uma busca parcial usa `busca`, igual à listagem. Status, tipo, classificação fundiária, município e os limites `minLon`, `minLat`, `maxLon` e `maxLat` também podem ser combinados nas consultas e exportações:
+
+```bash
+curl -OJ "http://localhost:3000/api/v1/imoveis/csv?codImovel=PE-2610004-0421D88039B34EC39046266F49BF6C97&status=AT&tipo=IRU&classificacaoFundiaria=PEQUENA_PROPRIEDADE_ATE_4_MF"
+curl -OJ "http://localhost:3000/api/v1/imoveis/geojson?codImovel=PE-2610004-0421D88039B34EC39046266F49BF6C97"
 ```
 
 ```json
