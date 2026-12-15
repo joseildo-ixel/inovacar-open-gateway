@@ -21,9 +21,11 @@ export async function bootstrap() {
         imgSrc: [
           "'self'",
           'data:',
+          'blob:',
           'https://unpkg.com',
           'https://*.tile.openstreetmap.org',
           'https://*.tile.opentopomap.org',
+          'https://*.basemaps.cartocdn.com',
           'https://server.arcgisonline.com',
         ],
       },
