@@ -42,6 +42,7 @@
     .preliminary-opinion.warning { border-left-color:#ef4444; background:#fef2f2; color:#7f1d1d; }
     .preliminary-opinion p { margin:6px 0; }
     .preliminary-opinion small { display:block; line-height:1.4; }
+    .leaflet-tile-container img { width:256.5px !important; height:256.5px !important; }
   </style>
 </head>
 <body>
@@ -115,10 +116,9 @@
       crossOrigin: true
     });
     const sateliteHibrido = L.layerGroup([satelite, rotulosSatelite]);
-    const mapaRuas = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    const mapaRuasEsri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-      subdomains: 'abcd',
+      attribution: 'Tiles &copy; Esri',
       crossOrigin: true
     });
     const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
@@ -131,7 +131,7 @@
     L.control.layers({
       'Satélite (Híbrido)': sateliteHibrido,
       'Satélite (Esri)': satelite,
-      'Mapa de Ruas (CARTO Voyager)': mapaRuas,
+      'Mapa de Ruas (Esri)': mapaRuasEsri,
       'Topografia / Relevo': topo
     }, null, { position: 'topright' }).addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
@@ -307,7 +307,7 @@
             abrirStreetView(center.lat, center.lng);
           });
           container.appendChild(streetView);
-          layer.bindPopup(container);
+          layer.bindPopup(container, { autoPanPaddingTopLeft: [20, 80] });
         }
       };
     }
