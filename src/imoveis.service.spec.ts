@@ -214,7 +214,12 @@ describe('ImoveisService spatial data', () => {
       modulosFiscais: '4',
       indStatus: 'AT',
     });
-    queryBuilder.getManyAndCount.mockResolvedValueOnce([[item], 21]);
+    const geometry = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+    queryBuilder.getCount.mockResolvedValueOnce(21);
+    queryBuilder.getRawAndEntities.mockResolvedValueOnce({
+      entities: [item],
+      raw: [{ i_cod_imovel: item.codImovel, geometry }],
+    });
 
     const result = await service.listarGranular({
       municipio: 'Palmares',
@@ -235,9 +240,11 @@ describe('ImoveisService spatial data', () => {
     ]);
     expect(queryBuilder.skip).toHaveBeenCalledWith(20);
     expect(queryBuilder.take).toHaveBeenCalledWith(10);
+    expect(queryBuilder.addSelect).toHaveBeenCalledWith('ST_AsGeoJSON(i.geom)::json', 'geometry');
     expect(queryBuilder.orderBy).toHaveBeenCalledWith('i.datAtualizacao', 'DESC', 'NULLS LAST');
     expect(queryBuilder.addOrderBy).toHaveBeenCalledWith('i.codImovel', 'ASC');
     expect(result.meta).toMatchObject({ total: 21, page: 3, limit: 10, totalPages: 3 });
+    expect(result.data[0].geom).toEqual(geometry);
     expect(result.data[0].numAreaHa).toBe(20.75);
     expect(result.data[0].modulosFiscais).toBe(4);
     expect(result.data[0].classificacaoFundiaria).toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
@@ -247,6 +254,34 @@ describe('ImoveisService spatial data', () => {
       expect.any(Object),
       120,
     );
+  });
+
+  it('associates each listing geometry with its CAR code rather than raw row order', async () => {
+    const firstItem = Object.assign(new Imovel(), { codImovel: 'PE-FIRST' });
+    const secondItem = Object.assign(new Imovel(), { codImovel: 'PE-SECOND' });
+    const firstGeometry = {
+      type: 'Polygon',
+      coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]],
+    };
+    const secondGeometry = {
+      type: 'MultiPolygon',
+      coordinates: [[[[2, 2], [3, 2], [3, 3], [2, 2]]]],
+    };
+    queryBuilder.getCount.mockResolvedValueOnce(2);
+    queryBuilder.getRawAndEntities.mockResolvedValueOnce({
+      entities: [firstItem, secondItem],
+      raw: [
+        { i_cod_imovel: secondItem.codImovel, geometry: secondGeometry },
+        { i_cod_imovel: firstItem.codImovel, geometry: firstGeometry },
+      ],
+    });
+
+    const result = await service.listarGranular({});
+
+    expect(result.data).toEqual([
+      expect.objectContaining({ codImovel: firstItem.codImovel, geom: firstGeometry }),
+      expect.objectContaining({ codImovel: secondItem.codImovel, geom: secondGeometry }),
+    ]);
   });
 
   it('serves cached listings without querying the repository', async () => {
@@ -449,20 +484,35 @@ describe('ImoveisService spatial data', () => {
   });
 
   it('prefixes CSV output with a UTF-8 BOM and neutralizes formula-leading text cells', async () => {
-    queryBuilder.getMany.mockResolvedValueOnce([Object.assign(new Imovel(), {
-      codImovel: '=1+1',
-      codEstado: '+1+1',
-      municipio: '-1+1',
-      desCondicao: '@HYPERLINK("https://example.test")',
-    })]);
+    queryBuilder.getMany.mockResolvedValueOnce([
+      Object.assign(new Imovel(), {
+        codImovel: '=1+1',
+        codEstado: '+1+1',
+        municipio: '\t=1+1',
+        datCriacao: '-1+1',
+        datAtualizacao: '  =1+1',
+        numRetificacoes: '\r=1+1',
+        indTipo: '\n+1+1',
+        desCondicao: '@SUM(A1)',
+      }),
+      Object.assign(new Imovel(), {
+        codImovel: 'PE-CSV-ESCAPING',
+        municipio: 'Sitio "A", Palmares',
+      }),
+    ]);
 
     const result = await service.exportar({ format: 'csv' });
 
     expect(result.body.charCodeAt(0)).toBe(0xfeff);
     expect(result.body).toContain("\"'=1+1\"");
     expect(result.body).toContain("\"'+1+1\"");
+    expect(result.body).toContain("\"'\t=1+1\"");
     expect(result.body).toContain("\"'-1+1\"");
-    expect(result.body).toContain("\"'@HYPERLINK(\"\"https://example.test\"\")\"");
+    expect(result.body).toContain("\"'  =1+1\"");
+    expect(result.body).toContain(",\"'\r=1+1\"");
+    expect(result.body).toContain("\"'\n+1+1\"");
+    expect(result.body).toContain("\"'@SUM(A1)\"");
+    expect(result.body).toContain("\"Sitio \"\"A\"\", Palmares\"");
   });
 
   it('counts matching records when an export reaches the 500-record cap', async () => {
