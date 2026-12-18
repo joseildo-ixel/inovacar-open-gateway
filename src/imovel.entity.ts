@@ -6,6 +6,13 @@ export interface MultiPolygonGeometry {
   coordinates: number[][][][];
 }
 
+export interface PolygonGeometry {
+  type: 'Polygon';
+  coordinates: number[][][];
+}
+
+export type ImovelGeometry = PolygonGeometry | MultiPolygonGeometry;
+
 @Entity('imoveis_car')
 export class Imovel {
   @ApiProperty({
@@ -85,5 +92,5 @@ export class Imovel {
     srid: 4326,
     nullable: true,
   })
-  geom: MultiPolygonGeometry | null;
+  geom: ImovelGeometry | null;
 }

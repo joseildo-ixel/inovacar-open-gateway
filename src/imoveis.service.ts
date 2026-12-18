@@ -365,12 +365,23 @@ export class ImoveisService implements OnModuleInit {
 
     this.aplicarFiltros(qb, filtros);
 
-    const [items, total] = await qb
+    const total = await qb.clone().getCount();
+    const { entities: items, raw } = await qb
+      .clone()
+      .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
       .orderBy('i.datAtualizacao', 'DESC', 'NULLS LAST')
       .addOrderBy('i.codImovel', 'ASC')
       .skip((page - 1) * limit)
       .take(limit)
-      .getManyAndCount();
+      .getRawAndEntities();
+
+    const geometriesByCodImovel = new Map<string, (typeof items)[number]['geom']>();
+    for (const row of raw) {
+      const codImovel = row.i_cod_imovel ?? row.cod_imovel;
+      if (typeof codImovel === 'string') {
+        geometriesByCodImovel.set(codImovel, row.geometry ?? null);
+      }
+    }
 
     const response = {
       meta: {
@@ -381,6 +392,7 @@ export class ImoveisService implements OnModuleInit {
         lgpdNotice: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
       },
       data: items.map((item) => Object.assign(new Imovel(), item, {
+        geom: geometriesByCodImovel.get(item.codImovel) ?? null,
         numAreaHa: Number(item.numAreaHa),
         modulosFiscais: Number(item.modulosFiscais),
         classificacaoFundiaria: classificarFundiariamente(Number(item.modulosFiscais)),
@@ -603,7 +615,7 @@ export class ImoveisService implements OnModuleInit {
       const escapeCsv = (value: unknown) => {
         let text = '';
         if (typeof value === 'string') {
-          text = /^[=+\-@]/.test(value) ? `'${value}` : value;
+          text = /^\s*[=+\-@]/.test(value) ? `'${value}` : value;
         }
         else if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
           text = `${value}`;
