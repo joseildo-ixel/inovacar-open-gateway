@@ -212,10 +212,10 @@
     function parecerPreliminar(properties) {
       const { indStatus, desCondicao = '' } = properties;
       if (indStatus === 'AT' && /aguardando/i.test(desCondicao)) {
-        return 'Seu imóvel está ATIVO, mas AGUARDANDO ANÁLISE. Você não precisa refazer o cadastro, apenas aguardar.';
+        return 'Cadastro com status ATIVO no SICAR, mas com condição de análise: Aguardando análise. Não é necessário refazer o cadastro.';
       }
       if (indStatus === 'AT') {
-        return 'Seu imóvel está ATIVO e regular no SICAR.';
+        return 'Cadastro com status ATIVO no SICAR. Consulte a condição de análise para verificar o andamento — este portal não atesta regularidade ambiental ou jurídica.';
       }
       const status = {
         PE: 'PENDENTE',
@@ -323,13 +323,6 @@
     }
 
     function renderMap(items, filters) {
-      const hasActiveFilter = Object.values(filters).some(Boolean);
-      if (!hasActiveFilter) {
-        clearMapLayer();
-        map.setView([-8.6833, -35.5917], 12);
-        return;
-      }
-
       const features = items
         .filter((item) => item.geom && ['Polygon', 'MultiPolygon'].includes(item.geom.type) &&
           Array.isArray(item.geom.coordinates) && item.geom.coordinates.length > 0)
