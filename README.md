@@ -21,6 +21,13 @@ API pública para consultas granulares dos dados abertos do Cadastro Ambiental R
 
 O conjunto publicado é proveniente da **Base Pública do SICAR / Serviço Florestal Brasileiro (SFB)**, no recorte municipal de **Palmares/PE**. São dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.
 
+### Procedência e referência da base
+
+- **Fonte e recorte:** Base Pública do SICAR/SFB, município-piloto de Palmares/PE.
+- **Volume:** 1.919 registros de imóveis indexados, conforme as tabelas `AREA_IMOVEL` do GeoPackage e o CSV fornecido.
+- **Ingestão e CRS:** ingestão a partir de GeoPackage (`AREA_IMOVEL` e `DICIONARIO`). O arquivo disponível neste repositório declara as geometrias como WGS 84 (EPSG:4326); a aplicação também aceita GeoPackages em SIRGAS 2000 (EPSG:4674) e armazena as geometrias no PostGIS em EPSG:4326.
+- **Referência temporal:** a data de atualização cadastral mais recente encontrada nos registros é 30/10/2026. O metadado `last_change` do GeoPackage é 29/11/2026; os arquivos não informam uma data separada de extração/download.
+
 Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem ser associados a outras fontes. Portanto, existe risco residual de reidentificação geográfica; a ausência de titularidade e identificadores diretos não elimina a possibilidade de associação com outras fontes. O parecer cadastral e o critério fundiário são preliminares e não substituem análise jurídica, ambiental ou bancária oficial nem garantem elegibilidade ao PRONAF.
 
 ## Requisitos
