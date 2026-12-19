@@ -49,7 +49,7 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    cp .env.example .env
    ```
 
-   Edite `DB_PASSWORD` antes de iniciar os serviços. O Compose carrega esse arquivo automaticamente.
+   Edite `DB_PASSWORD`, `REDIS_PASSWORD` (somente caracteres alfanuméricos, mantendo o mesmo valor em `REDIS_URL`) e `AUDIT_IP_SALT` antes de iniciar os serviços. O Compose carrega esse arquivo automaticamente e recusa iniciar sem essas variáveis.
 
 3. Suba API, PostgreSQL/PostGIS e Redis com um único comando:
 
@@ -205,6 +205,18 @@ O projeto publica dados cadastrais e geográficos públicos do SICAR/SFB sem tit
 O canal público verificável para questões de privacidade e governança do projeto aberto é a [página de avisos de segurança do repositório](https://github.com/joseildo-ixel/inovacar-open-gateway/security/advisories); o mantenedor responsável pelo piloto pode ser contatado pelo [perfil do projeto no GitHub](https://github.com/joseildo-ixel). Esses canais do projeto não substituem o Encarregado institucional: na adoção pelo órgão público (SFB/MGI), o contato será transferido ao Encarregado oficial designado pelo órgão, nos termos do art. 41 da LGPD. Os logs de auditoria contêm IPs pseudonimizados via HMAC-SHA256, não anônimos; permanece risco residual de correlação, especialmente se o segredo for comprometido ou reutilizado. Defina `AUDIT_IP_SALT` como segredo estável e protegido por ambiente. A retenção de 30 dias é configurável no coletor de logs da infraestrutura (stdout/Render/CloudWatch).
 
 Não publique o arquivo `.env` nem use a senha ilustrativa do `.env.example` em ambientes compartilhados ou de produção. `DB_SYNCHRONIZE` permanece desabilitado por padrão; ambientes de produção devem usar migrações controladas.
+
+## Segurança e limites de uso
+
+Resumo (detalhes em [`docs/seguranca/`](./docs/seguranca/) e [`SECURITY.md`](./SECURITY.md)):
+
+- **Acesso anônimo continua disponível**, com cota de 60 consultas/min por IP (10/min nas exportações). Excedida a cota, a API responde `429` com `Retry-After`.
+- **Chave de API opcional** (`X-API-Key`) para cotas maiores por perfil (`pesquisador`, `instituicao_financeira`, `administrador`). Só o hash da chave é guardado. Crie chaves com `npm run apikey -- create --label "Instituição X" --profile pesquisador --days 90` (use o nome da instituição, não de uma pessoa); revogue com `revoke --id <uuid>`.
+- **Limites que protegem a infraestrutura:** `MAX_BBOX_AREA_DEG2` (padrão 4 graus²), `MAX_PAGE_OFFSET` (padrão 10.000), `DB_STATEMENT_TIMEOUT_MS` (padrão 15.000). Para percorrer muitos registros use `cursor` (`meta.nextCursor`), que não usa `OFFSET` nem `COUNT`.
+- **Atrás de proxy/balanceador**, defina `TRUST_PROXY` com o número de saltos confiáveis (ex.: `1`). O padrão é não confiar em `X-Forwarded-For`; `true` é recusado.
+- **Cache HTTP:** as consultas enviam `Cache-Control` público e `ETag` estável (`If-None-Match` retorna `304`).
+- **CI:** gitleaks, semgrep, trivy (código e imagem) e `npm audit` em todo PR, falhando em achados altos/críticos.
+- **Teste de carga reprodutível:** [`load/README.md`](./load/README.md).
 
 ## Migrações de banco de dados
 
