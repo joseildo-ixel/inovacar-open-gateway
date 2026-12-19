@@ -253,7 +253,8 @@ export class ImoveisController {
       filtros: filters,
       total: exportResult.total ?? 0,
     });
-    const truncated = exportResult.total >= 500;
+    // Truncado somente se existem mais registros do que os devolvidos (exatamente 500 não é truncamento).
+    const truncated = (exportResult.totalCount ?? exportResult.total) > exportResult.total;
     response.setHeader('X-Truncated', String(truncated));
     if (truncated) {
       response.setHeader('X-Total-Count', String(exportResult.totalCount ?? exportResult.total));

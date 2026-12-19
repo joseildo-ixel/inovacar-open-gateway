@@ -189,6 +189,20 @@ describe('ImoveisController', () => {
     expect(response.setHeader).toHaveBeenCalledWith('X-Total-Count', '734');
   });
 
+  it('S-21: exatamente 500 registros sem excedente não é marcado como truncado', async () => {
+    service.exportar.mockResolvedValueOnce({
+      format: 'geojson',
+      body: '{"type":"FeatureCollection","features":[]}',
+      total: 500,
+      totalCount: 500,
+    });
+
+    await controller.exportGeoJson({} as never, response as never, request as never);
+
+    expect(response.setHeader).toHaveBeenCalledWith('X-Truncated', 'false');
+    expect(response.setHeader).not.toHaveBeenCalledWith('X-Total-Count', expect.anything());
+  });
+
   it('delegates overlap and compliance lookups', () => {
     service.obterSobreposicoes.mockReturnValue({ totalSobreposicoes: 0 });
     service.verificarComplianceCredito.mockReturnValue({ codImovel: 'PE-1' });
