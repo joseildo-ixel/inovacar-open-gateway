@@ -69,7 +69,7 @@ describe('auditoria e pseudonimização de IP (S-15, S-16)', () => {
 
   describe('consultas por código geram trilha de auditoria', () => {
     it('compliance e sobreposições registram evento com o código consultado', async () => {
-      const service = { verificarComplianceCredito: jest.fn(), obterSobreposicoes: jest.fn() };
+      const service = { verificarComplianceCredito: jest.fn().mockResolvedValue({}), obterSobreposicoes: jest.fn().mockResolvedValue({}) };
       const moduleRef = await Test.createTestingModule({
         controllers: [ImoveisController],
         providers: [{ provide: ImoveisService, useValue: service }],
