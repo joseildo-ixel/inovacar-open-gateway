@@ -43,6 +43,8 @@ interface FiltrosImoveis {
 
 const MAX_SOBREPOSICOES = 100;
 
+const escapeLike = (value: string): string => value.replace(/[\\%_]/g, '\\$&');
+
 const classificarFundiariamente = (modulosFiscais: number): ClassificacaoFundiaria =>
   modulosFiscais <= 4 ? 'PEQUENA_PROPRIEDADE_ATE_4_MF' : 'ACIMA_DE_4_MF';
 
@@ -772,8 +774,9 @@ export class ImoveisService implements OnModuleInit {
     if (!codImovelAplicado && codImovel) {
       qb.andWhere('i.codImovel = :codImovel', { codImovel });
     } else if (!codImovelAplicado && filtros.busca?.trim()) {
-      qb.andWhere('LOWER(i.codImovel) LIKE LOWER(:busca)', {
-        busca: `%${filtros.busca.trim()}%`,
+      // Curingas digitados pelo usuário (%, _, \) são literais; só os % de contorno são curingas.
+      qb.andWhere("LOWER(i.codImovel) LIKE LOWER(:busca) ESCAPE '\\'", {
+        busca: `%${escapeLike(filtros.busca.trim())}%`,
       });
     }
     if (filtros.pequenoProdutor ||

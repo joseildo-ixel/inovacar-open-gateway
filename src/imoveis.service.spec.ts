@@ -251,7 +251,7 @@ describe('ImoveisService spatial data', () => {
       ['LOWER(i.municipio) = LOWER(:municipio)', { municipio: 'Palmares' }],
       ['i.indStatus = :status', { status: 'AT' }],
       ['i.indTipo = :tipo', { tipo: 'IRU' }],
-      ['LOWER(i.codImovel) LIKE LOWER(:busca)', { busca: '%FILTERED%' }],
+      ["LOWER(i.codImovel) LIKE LOWER(:busca) ESCAPE '\\'", { busca: '%FILTERED%' }],
       ['i.modulosFiscais <= :maxModulos', { maxModulos: 4 }],
     ]);
     expect(queryBuilder.skip).toHaveBeenCalledWith(20);

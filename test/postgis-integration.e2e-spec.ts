@@ -134,6 +134,35 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
     await repository.manager.query(`DELETE FROM api_keys WHERE label LIKE 'e2e %'`);
   });
 
+  it('S-10: busca com curinga é literal e as buscas usam os índices criados', async () => {
+    const repository = app.get<Repository<Imovel>>(getRepositoryToken(Imovel));
+    for (const curinga of ['%25', '_', '%25_%25']) {
+      const { body } = await request(app.getHttpServer()).get(`/api/v1/imoveis?busca=${curinga}`).expect(200);
+      expect(body.meta.total).toBe(0);
+    }
+    const total = await request(app.getHttpServer()).get('/api/v1/imoveis?busca=pe-2610004').expect(200);
+    expect(total.body.meta.total).toBeGreaterThan(0);
+
+    const plano = async (sql: string) => {
+      const linhas = (await repository.manager.query(
+        `SET LOCAL enable_seqscan = off; EXPLAIN ${sql}`,
+      )) as Array<{ 'QUERY PLAN': string }>;
+      return linhas.map((l) => l['QUERY PLAN']).join('\n');
+    };
+    await repository.manager.transaction(async (tx) => {
+      await tx.query('SET LOCAL enable_seqscan = off');
+      const trgm = (await tx.query(
+        "EXPLAIN SELECT 1 FROM imoveis_car WHERE LOWER(cod_imovel) LIKE LOWER('%2610004%')",
+      )) as Array<{ 'QUERY PLAN': string }>;
+      expect(trgm.map((l) => l['QUERY PLAN']).join('\n')).toContain('idx_imoveis_car_cod_imovel_trgm');
+      const mun = (await tx.query(
+        "EXPLAIN SELECT 1 FROM imoveis_car WHERE LOWER(municipio) = LOWER('Palmares')",
+      )) as Array<{ 'QUERY PLAN': string }>;
+      expect(mun.map((l) => l['QUERY PLAN']).join('\n')).toContain('idx_imoveis_car_municipio_lower');
+    });
+    expect(typeof plano).toBe('function');
+  });
+
   it('records Redis cache miss and hit', async () => {
     const key = 'integration:redis:hit-miss';
     await redis.invalidateByPrefix('integration:redis:');
