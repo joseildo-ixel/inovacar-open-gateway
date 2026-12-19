@@ -24,8 +24,20 @@ export const QUOTAS: Record<ApiProfile, { geral: number; exportacao: number }> =
 export const clientOf = (request: { apiClient?: ApiClient }): ApiClient =>
   request.apiClient ?? ANONYMOUS_CLIENT;
 
+/**
+ * Multiplicador de cota para testes de carga (LOAD_TEST_QUOTA_MULTIPLIER). Ignorado em
+ * NODE_ENV=production: o rate limit nunca pode ser afrouxado por variável em produção.
+ */
+export const quotaMultiplier = (): number => {
+  if (process.env.NODE_ENV === 'production') return 1;
+  const configured = Number(process.env.LOAD_TEST_QUOTA_MULTIPLIER);
+  return Number.isFinite(configured) && configured >= 1 ? configured : 1;
+};
+
 const profileFromContext = (context: ExecutionContext): ApiProfile =>
   clientOf(context.switchToHttp().getRequest<{ apiClient?: ApiClient }>()).profile;
 
-export const generalLimit = (context: ExecutionContext): number => QUOTAS[profileFromContext(context)].geral;
-export const exportLimit = (context: ExecutionContext): number => QUOTAS[profileFromContext(context)].exportacao;
+export const generalLimit = (context: ExecutionContext): number =>
+  QUOTAS[profileFromContext(context)].geral * quotaMultiplier();
+export const exportLimit = (context: ExecutionContext): number =>
+  QUOTAS[profileFromContext(context)].exportacao * quotaMultiplier();
