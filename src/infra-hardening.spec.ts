@@ -56,6 +56,11 @@ describe('endurecimento de infraestrutura (S-12, S-13)', () => {
       expect(compose).toContain('"127.0.0.1:6379:6379"');
     });
 
+    it('publica a API em loopback por padrão, com exposição externa explícita', () => {
+      expect(compose).toContain('"${API_BIND_ADDRESS:-127.0.0.1}:3000:3000"');
+      expect(compose).not.toMatch(/- "3000:3000"/);
+    });
+
     it('não confia em X-Forwarded-For por padrão', () => {
       expect(compose).toContain('TRUST_PROXY: ${TRUST_PROXY:-false}');
     });

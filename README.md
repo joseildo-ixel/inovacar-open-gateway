@@ -233,6 +233,7 @@ Resumo (detalhes em [`docs/seguranca/`](./docs/seguranca/) e [`SECURITY.md`](./S
 - **Cache HTTP:** as consultas enviam `Cache-Control` público e `ETag` estável (`If-None-Match` retorna `304`).
 - **Banco:** a API pode (e deve) rodar com um usuário somente leitura (`npm run db:app-user`).
 - **CSP sem `unsafe-inline`** no portal e Leaflet servido pela própria aplicação; só a página do Swagger aceita estilos inline.
+- **Porta da API:** o Compose publica em `127.0.0.1:3000`. Para uma demonstração autorizada na rede, `API_BIND_ADDRESS=0.0.0.0 docker compose up -d --no-deps api`; para fechar de novo, rode o mesmo comando sem a variável. O tráfego é HTTP sem TLS: na internet, use um proxy reverso.
 - **CI:** gitleaks, semgrep, trivy (código e imagem) e `npm audit` em todo PR, falhando em achados altos/críticos.
 - **Teste de carga reprodutível:** [`load/README.md`](./load/README.md).
 
