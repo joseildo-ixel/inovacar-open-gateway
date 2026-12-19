@@ -152,14 +152,16 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
       )) as Array<{ 'QUERY PLAN': string }>;
       return linhas.map((l) => l['QUERY PLAN']).join('\n');
     };
+    // logo após a carga em massa o índice GIN ainda tem entradas pendentes, o que distorce o custo
+    await repository.manager.query('VACUUM ANALYZE imoveis_car');
     await repository.manager.transaction(async (tx) => {
       await tx.query('SET LOCAL enable_seqscan = off');
       const trgm = (await tx.query(
-        "EXPLAIN SELECT 1 FROM imoveis_car WHERE LOWER(cod_imovel) LIKE LOWER('%2610004%')",
+        "EXPLAIN SELECT 1 FROM imoveis_car WHERE LOWER(cod_imovel) LIKE LOWER('%0421D880%')",
       )) as Array<{ 'QUERY PLAN': string }>;
       expect(trgm.map((l) => l['QUERY PLAN']).join('\n')).toContain('idx_imoveis_car_cod_imovel_trgm');
       const mun = (await tx.query(
-        "EXPLAIN SELECT 1 FROM imoveis_car WHERE LOWER(municipio) = LOWER('Palmares')",
+        "EXPLAIN SELECT 1 FROM imoveis_car WHERE LOWER(municipio) = LOWER('Catende')",
       )) as Array<{ 'QUERY PLAN': string }>;
       expect(mun.map((l) => l['QUERY PLAN']).join('\n')).toContain('idx_imoveis_car_municipio_lower');
     });
