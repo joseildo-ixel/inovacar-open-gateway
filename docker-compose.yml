@@ -22,6 +22,8 @@ services:
     image: redis:7-alpine
     container_name: inovacar_redis
     restart: unless-stopped
+    # Memória do cache limitada: evita esgotamento por cardinalidade de chaves (S-07)
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:

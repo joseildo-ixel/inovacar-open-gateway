@@ -8,6 +8,7 @@ import initSqlJs = require('sql.js');
 import { Imovel } from './imovel.entity';
 import { DicionarioFieldResponseDto, SobreposicaoResponseDto } from './imoveis.dto';
 import { RedisCacheService } from './redis.service';
+import { assertCodImovel, hashedCacheKey, roundCoordinate } from './cache-key';
 import { assertBboxArea, assertPageOffset, decodeCursor, encodeCursor } from './query-limits';
 
 interface GeoPackageGeometry {
@@ -265,7 +266,9 @@ export class ImoveisService implements OnModuleInit {
     const limit = Math.min(500, Math.max(1, Number(filtros.limit) || 50));
     const cursor = filtros.cursor ? decodeCursor(filtros.cursor, 1) : null;
     if (!cursor) assertPageOffset(page, limit);
-    const cacheKey = `bbox:${minLon}:${minLat}:${maxLon}:${maxLat}:${page}:${limit}${filtros.cursor ? `:c:${filtros.cursor}` : ''}`;
+    const cacheKey = hashedCacheKey('bbox', {
+      minLon, minLat, maxLon, maxLat, page, limit, cursor: filtros.cursor,
+    });
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE', responseTimeMs: Date.now() - startedAt };
@@ -341,7 +344,7 @@ export class ImoveisService implements OnModuleInit {
     if (!Number.isFinite(coordinate) || coordinate < min || coordinate > max) {
       throw new BadRequestException(`O parâmetro ${name} precisa estar entre ${min} e ${max}.`);
     }
-    return coordinate;
+    return roundCoordinate(coordinate);
   }
 
   async listarGranular(filtros: {
@@ -367,15 +370,20 @@ export class ImoveisService implements OnModuleInit {
     const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
     const cursor = filtros.cursor ? decodeCursor(filtros.cursor, 2) : null;
     if (!cursor) assertPageOffset(page, limit);
-    const buscaKey = filtros.codImovel ? `exact:${filtros.codImovel}` : filtros.busca || 'all';
-    const classificacaoKey = filtros.classificacaoFundiaria
-      ? `:${filtros.classificacaoFundiaria}`
-      : '';
-    const bboxKey = [filtros.minLon, filtros.minLat, filtros.maxLon, filtros.maxLat]
-      .some((coordinate) => coordinate !== undefined)
-      ? `:bbox:${filtros.minLon}:${filtros.minLat}:${filtros.maxLon}:${filtros.maxLat}`
-      : '';
-    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || filtros.indStatus || 'all'}:${filtros.tipo || filtros.indTipo || 'all'}:${buscaKey}:${Boolean(filtros.pequenoProdutor)}${classificacaoKey}${bboxKey}:${page}:${limit}${filtros.cursor ? `:c:${filtros.cursor}` : ''}`;
+    const cacheKey = hashedCacheKey('imoveis', {
+      municipio: filtros.municipio?.toLowerCase(),
+      status: (filtros.status ?? filtros.indStatus)?.toUpperCase(),
+      tipo: (filtros.tipo ?? filtros.indTipo)?.toUpperCase(),
+      codImovel: filtros.codImovel?.trim(),
+      busca: filtros.busca?.trim().toLowerCase(),
+      pequenoProdutor: Boolean(filtros.pequenoProdutor),
+      classificacaoFundiaria: filtros.classificacaoFundiaria,
+      bbox: [filtros.minLon, filtros.minLat, filtros.maxLon, filtros.maxLat]
+        .map((coordinate) => (coordinate === undefined ? null : roundCoordinate(Number(coordinate)))),
+      page,
+      limit,
+      cursor: filtros.cursor,
+    });
 
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
@@ -447,15 +455,16 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async verificarComplianceCredito(codImovel: string) {
-    const cacheKey = `compliance:v2:${codImovel.trim()}`;
+    const codigo = assertCodImovel(codImovel);
+    const cacheKey = `compliance:v2:${codigo}`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE' };
     }
 
-    const imovel = await this.imovelRepo.findOne({ where: { codImovel: codImovel.trim() } });
+    const imovel = await this.imovelRepo.findOne({ where: { codImovel: codigo } });
     if (!imovel) {
-      throw new NotFoundException(`Imóvel CAR ${codImovel} não encontrado na base.`);
+      throw new NotFoundException(`Imóvel CAR ${codigo} não encontrado na base.`);
     }
 
     const cadastroAtivo = imovel.indStatus === 'AT';
@@ -502,10 +511,10 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async obterSobreposicoes(codImovel: string) {
-    const codigo = codImovel.trim();
+    const codigo = assertCodImovel(codImovel);
     const imovel = await this.imovelRepo.findOne({ where: { codImovel: codigo } });
     if (!imovel) {
-      throw new NotFoundException(`Imóvel CAR ${codImovel} não encontrado na base.`);
+      throw new NotFoundException(`Imóvel CAR ${codigo} não encontrado na base.`);
     }
 
     const cacheKey = `sobreposicoes:v1:${codigo}`;

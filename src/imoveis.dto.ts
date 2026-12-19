@@ -31,6 +31,7 @@ export class PaginationQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   municipio?: string;
 
   @IsOptional()
@@ -63,6 +64,7 @@ export class PaginationQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   codImovel?: string;
 
   @IsOptional()
@@ -99,6 +101,7 @@ export class PaginationQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   busca?: string;
 }
 
@@ -150,18 +153,22 @@ export class BboxQueryDto {
 export class ExportQueryDto {
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   codImovel?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   cod_imovel?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   busca?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   municipio?: string;
 
   @IsOptional()

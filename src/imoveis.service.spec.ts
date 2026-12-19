@@ -266,7 +266,7 @@ describe('ImoveisService spatial data', () => {
     expect(result.data[0].classificacaoFundiaria).toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
     expect(result.sourceCache).toBe('POSTGIS_DB');
     expect(cacheService.set).toHaveBeenCalledWith(
-      expect.stringContaining('imoveis:Palmares:at:iru:FILTERED:true:3:10'),
+      expect.stringMatching(/^imoveis:[0-9a-f]{32}$/),
       expect.any(Object),
       120,
     );
