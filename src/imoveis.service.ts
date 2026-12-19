@@ -60,7 +60,8 @@ export class ImoveisService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    if (process.env.AUTO_SEED_ON_BOOT !== 'false') {
+    await this.carregarDicionario();
+    if (process.env.AUTO_SEED_ON_BOOT !== 'false' && (await this.precisaSeed())) {
       await this.executarSeed();
     }
   }
@@ -72,6 +73,7 @@ export class ImoveisService implements OnModuleInit {
     }
 
     this.dicionario = geoPackage.dicionario;
+    await this.salvarDicionario(geoPackage.dicionario);
 
     const count = await this.imovelRepo.count();
     if (count === 0) {
@@ -81,6 +83,51 @@ export class ImoveisService implements OnModuleInit {
     }
 
     await this.importarGeometrias(geoPackage.geometries, geoPackage.srid);
+  }
+
+  /**
+   * O GeoPackage só é lido (inteiro, em memória) quando há algo a importar (S-11). Com o
+   * dicionário no banco e a base completa, o boot não toca no arquivo nem grava nada, o que
+   * permite à API rodar com um usuário somente leitura (S-13).
+   */
+  private async precisaSeed(): Promise<boolean> {
+    if (this.dicionario.length === 0) return true;
+    const rows = (await this.imovelRepo.manager.query(
+      `SELECT NOT EXISTS (SELECT 1 FROM imoveis_car)
+           OR EXISTS (SELECT 1 FROM imoveis_car WHERE geom IS NULL) AS incompleta`,
+    )) as Array<{ incompleta: boolean }>;
+    return rows[0]?.incompleta !== false;
+  }
+
+  private async carregarDicionario(): Promise<void> {
+    try {
+      const rows = (await this.imovelRepo.manager.query(
+        `SELECT id, name_column, type_column, description, character_set, srid, created_date
+           FROM dicionario_dados ORDER BY id`,
+      )) as DicionarioFieldResponseDto[];
+      if (rows.length > 0) this.dicionario = rows;
+    } catch {
+      this.logger.warn('Tabela dicionario_dados indisponível (migration 004 não aplicada?).');
+    }
+  }
+
+  private async salvarDicionario(campos: DicionarioFieldResponseDto[]): Promise<void> {
+    try {
+      await this.imovelRepo.manager.query(
+        `INSERT INTO dicionario_dados
+           (id, name_column, type_column, description, character_set, srid, created_date)
+         SELECT * FROM jsonb_to_recordset($1::jsonb) AS campo(
+           id integer, name_column text, type_column text, description text,
+           character_set text, srid integer, created_date text)
+         ON CONFLICT (id) DO UPDATE SET
+           name_column = EXCLUDED.name_column, type_column = EXCLUDED.type_column,
+           description = EXCLUDED.description, character_set = EXCLUDED.character_set,
+           srid = EXCLUDED.srid, created_date = EXCLUDED.created_date`,
+        [JSON.stringify(campos)],
+      );
+    } catch {
+      this.logger.warn('Não foi possível persistir o dicionário de dados (migration 004 ou permissão de escrita).');
+    }
   }
 
   private async lerGeoPackage(): Promise<GeoPackageData | null> {
@@ -241,7 +288,8 @@ export class ImoveisService implements OnModuleInit {
     this.logger.log(`Geometrias PostGIS importadas/atualizadas: ${geometrias.length}.`);
   }
 
-  obterDicionario(): DicionarioFieldResponseDto[] {
+  async obterDicionario(): Promise<DicionarioFieldResponseDto[]> {
+    if (this.dicionario.length === 0) await this.carregarDicionario();
     return this.dicionario;
   }
 

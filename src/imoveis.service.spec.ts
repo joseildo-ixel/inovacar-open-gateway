@@ -67,7 +67,9 @@ describe('ImoveisService spatial data', () => {
 
       expect(warning).toHaveBeenCalledWith(expect.stringContaining('ingestão ignorada'));
       expect(repository.count).not.toHaveBeenCalled();
-      expect(repository.manager.query).not.toHaveBeenCalled();
+      // só a tentativa de ler o dicionário persistido; nenhuma escrita
+      expect(repository.manager.query).toHaveBeenCalledTimes(1);
+      expect(repository.manager.query.mock.calls[0][0]).toContain('FROM dicionario_dados');
     } finally {
       cwd.mockRestore();
       fs.rmSync(workingDirectory, { recursive: true, force: true });
@@ -81,15 +83,59 @@ describe('ImoveisService spatial data', () => {
 
     expect(repository.create).toHaveBeenCalledTimes(1919);
     expect(repository.save).toHaveBeenCalled();
-    expect(service.obterDicionario()).toHaveLength(13);
-    expect(repository.manager.query).toHaveBeenCalledTimes(4);
+    expect(await service.obterDicionario()).toHaveLength(13);
+    const consultas = repository.manager.query.mock.calls.map((call) => String(call[0]));
+    expect(consultas.filter((sql) => sql.includes('INSERT INTO dicionario_dados'))).toHaveLength(1);
     expect(cacheService.invalidateByPrefix.mock.calls).toContainEqual(['bbox:']);
     expect(cacheService.invalidateByPrefix.mock.calls).toContainEqual(['sobreposicoes:']);
-    expect(repository.manager.query.mock.calls[0][0]).toContain('ST_GeomFromWKB');
-    const importedCodes = repository.manager.query.mock.calls.flatMap((call) =>
+    const importacoes = repository.manager.query.mock.calls.filter((call) =>
+      String(call[0]).includes('ST_GeomFromWKB'),
+    );
+    expect(importacoes).toHaveLength(4);
+    const importedCodes = importacoes.flatMap((call) =>
       call[1].filter((_: unknown, index: number) => index % 2 === 0 && index < call[1].length - 1),
     );
     expect(importedCodes).toContain('PE-2610004-0421D88039B34EC39046266F49BF6C97');
+  });
+
+  describe('boot sem dependência do GeoPackage (S-11) e sem escrita (S-13)', () => {
+    const campo = { id: 1, name_column: 'cod_imovel', type_column: 'TEXT', description: 'Código', character_set: 'UTF-8', srid: null, created_date: null };
+    const banco = (incompleta: boolean) => async (sql: string) =>
+      sql.includes('FROM dicionario_dados') ? [campo] : sql.includes('AS incompleta') ? [{ incompleta }] : [];
+
+    afterEach(() => repository.manager.query.mockReset().mockResolvedValue([]));
+
+    it('com base completa, não lê o arquivo nem grava nada', async () => {
+      repository.manager.query.mockImplementation(banco(false));
+      const leitura = jest.spyOn(service as never, 'lerGeoPackage');
+
+      await service.onModuleInit();
+
+      expect(leitura).not.toHaveBeenCalled();
+      expect(repository.save).not.toHaveBeenCalled();
+      expect(await service.obterDicionario()).toEqual([campo]);
+      for (const [sql] of repository.manager.query.mock.calls) expect(sql).toMatch(/^\s*SELECT/);
+    });
+
+    it('com base incompleta, volta a executar o seed', async () => {
+      repository.manager.query.mockImplementation(banco(true));
+      const leitura = jest.spyOn(service as never, 'lerGeoPackage').mockResolvedValue(null as never);
+
+      await service.onModuleInit();
+
+      expect(leitura).toHaveBeenCalledTimes(1);
+    });
+
+    it('serve o dicionário persistido mesmo com o seed automático desligado', async () => {
+      repository.manager.query.mockImplementation(banco(false));
+      process.env.AUTO_SEED_ON_BOOT = 'false';
+      try {
+        await service.onModuleInit();
+        expect(await service.obterDicionario()).toEqual([campo]);
+      } finally {
+        delete process.env.AUTO_SEED_ON_BOOT;
+      }
+    });
   });
 
   it('uses PostGIS intersection against an EPSG:4326 envelope', async () => {
