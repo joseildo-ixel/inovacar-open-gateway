@@ -141,12 +141,13 @@ describe('ImoveisService limites e paginação por cursor (S-04)', () => {
     expect(result.features).toHaveLength(1);
     expect(result.meta).toMatchObject({ hasMore: true, nextCursor: encodeCursor(['B']) });
   });
+
   it('S-10: curingas digitados em busca são literais (não varrem a tabela inteira)', async () => {
-    await service.listarGranular({ busca: '%_\x' });
+    await service.listarGranular({ busca: '%_\\x' });
 
     expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-      "LOWER(i.codImovel) LIKE LOWER(:busca) ESCAPE '\'",
-      { busca: '%\%\_\\x%' },
+      "LOWER(i.codImovel) LIKE LOWER(:busca) ESCAPE '\\'",
+      { busca: '%\\%\\_\\\\x%' },
     );
   });
 });
