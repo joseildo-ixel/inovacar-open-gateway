@@ -62,6 +62,8 @@ describeRealE2e('Segurança (aplicação real)', () => {
     it('envia CSP, HSTS, nosniff, referrer-policy e anti-framing; não revela o framework', async () => {
       const { headers } = await get('/api/v1/health').expect(200);
       expect(headers['content-security-policy']).toContain("default-src 'self'");
+      expect(headers['content-security-policy']).not.toContain('unsafe-inline');
+      expect(headers['content-security-policy']).not.toContain('unpkg');
       expect(headers['content-security-policy']).toContain("frame-ancestors 'self'");
       expect(headers['strict-transport-security']).toMatch(/max-age=\d+/);
       expect(headers['x-content-type-options']).toBe('nosniff');

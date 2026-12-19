@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# arquivos de terceiros: preservar os bytes (o hash é conferido em teste)
+public/vendor/** -text

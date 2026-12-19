@@ -4,24 +4,21 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
+import type { NextFunction, Request, Response } from 'express';
 import { resolveTrustProxy } from './trust-proxy';
 import { stableEtag } from './http-cache';
 
-/** Configuração de segurança e transporte compartilhada entre produção e testes. */
-export function configureApp(app: NestExpressApplication): void {
-  app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
-  app.set('etag', stableEtag);
-  app.use(helmet({
+const securityHeaders = (styleSrc: string[]) =>
+  helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+        scriptSrc: ["'self'"],
+        styleSrc,
         imgSrc: [
           "'self'",
           'data:',
           'blob:',
-          'https://unpkg.com',
           'https://*.tile.openstreetmap.org',
           'https://*.tile.opentopomap.org',
           'https://*.basemaps.cartocdn.com',
@@ -29,7 +26,17 @@ export function configureApp(app: NestExpressApplication): void {
         ],
       },
     },
-  }));
+  });
+
+/** Configuração de segurança e transporte compartilhada entre produção e testes. */
+export function configureApp(app: NestExpressApplication): void {
+  app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
+  app.set('etag', stableEtag);
+  // S-17: o portal não usa nada inline nem de CDN. Só o Swagger UI precisa de estilos inline.
+  const portalHeaders = securityHeaders(["'self'"]);
+  const docsHeaders = securityHeaders(["'self'", "'unsafe-inline'"]);
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    (req.path?.toLowerCase().startsWith('/api/docs') ? docsHeaders : portalHeaders)(req, res, next));
   app.enableCors({
     origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
     exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],

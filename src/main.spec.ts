@@ -49,25 +49,15 @@ describe('application bootstrap', () => {
     expect(createApp).toHaveBeenCalledTimes(1);
     expect(app.set).toHaveBeenCalledWith('trust proxy', false);
     expect(app.use).toHaveBeenCalledTimes(1);
-    expect(helmet).toHaveBeenCalledWith({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-          imgSrc: [
-            "'self'",
-            'data:',
-            'blob:',
-            'https://unpkg.com',
-            'https://*.tile.openstreetmap.org',
-            'https://*.tile.opentopomap.org',
-            'https://*.basemaps.cartocdn.com',
-            'https://server.arcgisonline.com',
-          ],
-        },
-      },
+    const estilos = jest.mocked(helmet).mock.calls.map((call) => {
+      const csp = (call[0] as { contentSecurityPolicy: { directives: Record<string, string[]> } })
+        .contentSecurityPolicy.directives;
+      expect(csp.scriptSrc).toEqual(["'self'"]);
+      expect(JSON.stringify(csp)).not.toContain('unpkg');
+      return csp.styleSrc;
     });
+    // portal sem unsafe-inline; somente a documentação Swagger aceita estilos inline
+    expect(estilos).toEqual([["'self'"], ["'self'", "'unsafe-inline'"]]);
     expect(app.enableCors).toHaveBeenCalledWith({
       origin: 'http://localhost:3000',
       exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
