@@ -33,7 +33,7 @@ describe('higiene de segredos (S-01)', () => {
   it('docker-compose lê segredos do ambiente e nunca os define como literais', () => {
     const compose = read('docker-compose.yml');
     expect(compose).toMatch(/POSTGRES_PASSWORD: \$\{DB_PASSWORD:\?/);
-    expect(compose).toMatch(/DB_PASSWORD: \$\{DB_PASSWORD:\?/);
+    expect(compose).toMatch(/DB_PASSWORD: \$\{APP_DB_PASSWORD:-\$\{DB_PASSWORD:\?/);
     expect(compose).toMatch(/AUDIT_IP_SALT: \$\{AUDIT_IP_SALT:\?/);
     expect(compose).not.toMatch(/PASSWORD: (?!\$\{)\S+/);
   });

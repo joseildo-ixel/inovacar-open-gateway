@@ -15,6 +15,8 @@
     "start:prod": "node dist/main",
     "seed": "ts-node -r tsconfig-paths/register src/seed.ts",
     "db:migrate": "ts-node -r tsconfig-paths/register src/run-migrations.ts",
+    "db:app-user": "ts-node -r tsconfig-paths/register src/db-app-user.ts",
+    "db:app-user:prod": "node dist/db-app-user.js",
     "apikey": "ts-node -r tsconfig-paths/register src/apikey-cli.ts",
     "apikey:prod": "node dist/apikey-cli.js",
     "db:migrate:prod": "node dist/run-migrations.js",

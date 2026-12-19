@@ -45,8 +45,10 @@ services:
       PORT: 3000
       DB_HOST: db
       DB_PORT: 5432
-      DB_USER: ${DB_USER:-inovacar}
-      DB_PASSWORD: ${DB_PASSWORD:?erro_defina_DB_PASSWORD}
+      # Com APP_DB_USER/APP_DB_PASSWORD a API usa o usuário somente leitura (S-13, npm run db:app-user)
+      DB_USER: ${APP_DB_USER:-${DB_USER:-inovacar}}
+      DB_PASSWORD: ${APP_DB_PASSWORD:-${DB_PASSWORD:?erro_defina_DB_PASSWORD}}
+      AUTO_SEED_ON_BOOT: ${AUTO_SEED_ON_BOOT:-true}
       DB_NAME: ${DB_NAME:-inovacar_db}
       DB_SSL: ${DB_SSL:-false}
       DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-false}
