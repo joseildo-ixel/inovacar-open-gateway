@@ -8,6 +8,7 @@ import initSqlJs = require('sql.js');
 import { Imovel } from './imovel.entity';
 import { DicionarioFieldResponseDto, SobreposicaoResponseDto } from './imoveis.dto';
 import { RedisCacheService } from './redis.service';
+import { assertBboxArea, assertPageOffset, decodeCursor, encodeCursor } from './query-limits';
 
 interface GeoPackageGeometry {
   codImovel: string;
@@ -248,6 +249,7 @@ export class ImoveisService implements OnModuleInit {
     maxLat?: number | string;
     page?: number;
     limit?: number;
+    cursor?: string;
   }) {
     const startedAt = Date.now();
     const minLon = this.parseCoordinate(filtros.minLon, 'minLon', -180, 180);
@@ -257,10 +259,13 @@ export class ImoveisService implements OnModuleInit {
     if (minLon >= maxLon || minLat >= maxLat) {
       throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
     }
+    assertBboxArea(minLon, minLat, maxLon, maxLat);
 
     const page = Math.min(500, Math.max(1, Number(filtros.page) || 1));
     const limit = Math.min(500, Math.max(1, Number(filtros.limit) || 50));
-    const cacheKey = `bbox:${minLon}:${minLat}:${maxLon}:${maxLat}:${page}:${limit}`;
+    const cursor = filtros.cursor ? decodeCursor(filtros.cursor, 1) : null;
+    if (!cursor) assertPageOffset(page, limit);
+    const cacheKey = `bbox:${minLon}:${minLat}:${maxLon}:${maxLat}:${page}:${limit}${filtros.cursor ? `:c:${filtros.cursor}` : ''}`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE', responseTimeMs: Date.now() - startedAt };
@@ -273,14 +278,23 @@ export class ImoveisService implements OnModuleInit {
         { minLon, minLat, maxLon, maxLat, srid: 4326 },
       )
       .orderBy('i.codImovel', 'ASC');
+    if (cursor) {
+      qb.andWhere('i.codImovel > :cursorCod', { cursorCod: cursor[0] });
+    }
 
-    const total = await qb.clone().getCount();
-    const { entities: items, raw } = await qb
-      .clone()
-      .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getRawAndEntities();
+    // Paginação por cursor (keyset) dispensa COUNT e OFFSET: busca limit + 1 para saber se há mais.
+    const total = cursor ? null : await qb.clone().getCount();
+    const pageQuery = qb.clone().addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry');
+    const { entities: fetched, raw: fetchedRaw } = await (cursor
+      ? pageQuery.take(limit + 1)
+      : pageQuery.skip((page - 1) * limit).take(limit)
+    ).getRawAndEntities();
+    const hasMore = cursor ? fetched.length > limit : page * limit < (total ?? 0);
+    const items = fetched.slice(0, limit);
+    const raw = fetchedRaw.slice(0, limit);
+    const nextCursor = hasMore && items.length > 0
+      ? encodeCursor([items[items.length - 1].codImovel])
+      : null;
 
     const features = items.map((item, index) => ({
       type: 'Feature',
@@ -308,7 +322,9 @@ export class ImoveisService implements OnModuleInit {
       type: 'FeatureCollection',
       bbox: [minLon, minLat, maxLon, maxLat],
       features,
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      meta: cursor
+        ? { limit, hasMore, nextCursor }
+        : { total, page, limit, totalPages: Math.ceil((total ?? 0) / limit), nextCursor },
       fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
       dataCorte: '2026-12',
       nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
@@ -344,10 +360,13 @@ export class ImoveisService implements OnModuleInit {
     classificacaoFundiaria?: string;
     page?: number;
     limit?: number;
+    cursor?: string;
   }) {
     const startedAt = Date.now();
     const page = Math.min(500, Math.max(1, Number(filtros.page) || 1));
     const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
+    const cursor = filtros.cursor ? decodeCursor(filtros.cursor, 2) : null;
+    if (!cursor) assertPageOffset(page, limit);
     const buscaKey = filtros.codImovel ? `exact:${filtros.codImovel}` : filtros.busca || 'all';
     const classificacaoKey = filtros.classificacaoFundiaria
       ? `:${filtros.classificacaoFundiaria}`
@@ -356,7 +375,7 @@ export class ImoveisService implements OnModuleInit {
       .some((coordinate) => coordinate !== undefined)
       ? `:bbox:${filtros.minLon}:${filtros.minLat}:${filtros.maxLon}:${filtros.maxLat}`
       : '';
-    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || filtros.indStatus || 'all'}:${filtros.tipo || filtros.indTipo || 'all'}:${buscaKey}:${Boolean(filtros.pequenoProdutor)}${classificacaoKey}${bboxKey}:${page}:${limit}`;
+    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || filtros.indStatus || 'all'}:${filtros.tipo || filtros.indTipo || 'all'}:${buscaKey}:${Boolean(filtros.pequenoProdutor)}${classificacaoKey}${bboxKey}:${page}:${limit}${filtros.cursor ? `:c:${filtros.cursor}` : ''}`;
 
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
@@ -367,15 +386,35 @@ export class ImoveisService implements OnModuleInit {
 
     this.aplicarFiltros(qb, filtros);
 
-    const total = await qb.clone().getCount();
-    const { entities: items, raw } = await qb
+    // Ordenação estável: datAtualizacao DESC (nulos por último), depois codImovel ASC.
+    if (cursor) {
+      const [cursorData, cursorCod] = cursor;
+      if (cursorData === null) {
+        qb.andWhere('(i.datAtualizacao IS NULL AND i.codImovel > :cursorCod)', { cursorCod });
+      } else {
+        qb.andWhere(
+          '(i.datAtualizacao < :cursorData OR i.datAtualizacao IS NULL OR (i.datAtualizacao = :cursorData AND i.codImovel > :cursorCod))',
+          { cursorData, cursorCod },
+        );
+      }
+    }
+    const total = cursor ? null : await qb.clone().getCount();
+    const pageQuery = qb
       .clone()
       .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
       .orderBy('i.datAtualizacao', 'DESC', 'NULLS LAST')
-      .addOrderBy('i.codImovel', 'ASC')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getRawAndEntities();
+      .addOrderBy('i.codImovel', 'ASC');
+    const { entities: fetched, raw: fetchedRaw } = await (cursor
+      ? pageQuery.take(limit + 1)
+      : pageQuery.skip((page - 1) * limit).take(limit)
+    ).getRawAndEntities();
+    const hasMore = cursor ? fetched.length > limit : page * limit < (total ?? 0);
+    const items = fetched.slice(0, limit);
+    const raw = fetchedRaw.slice(0, limit);
+    const ultimo = items[items.length - 1];
+    const nextCursor = hasMore && ultimo
+      ? encodeCursor([ultimo.datAtualizacao ? String(ultimo.datAtualizacao).slice(0, 10) : null, ultimo.codImovel])
+      : null;
 
     const geometriesByCodImovel = new Map<string, (typeof items)[number]['geom']>();
     for (const row of raw) {
@@ -387,10 +426,9 @@ export class ImoveisService implements OnModuleInit {
 
     const response = {
       meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
+        ...(cursor
+          ? { limit, hasMore, nextCursor }
+          : { total, page, limit, totalPages: Math.ceil((total ?? 0) / limit), nextCursor }),
         lgpdNotice: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
       },
       data: items.map((item) => Object.assign(new Imovel(), item, {
@@ -708,6 +746,7 @@ export class ImoveisService implements OnModuleInit {
       if (minLon >= maxLon || minLat >= maxLat) {
         throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
       }
+      assertBboxArea(minLon, minLat, maxLon, maxLat);
       qb.andWhere(
         'ST_Intersects(i.geom, ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))',
         { minLon, minLat, maxLon, maxLat },

@@ -77,6 +77,7 @@ export class ImoveisController {
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 50 })
+  @ApiQuery({ name: 'cursor', required: false, description: 'Cursor opaco de meta.nextCursor para paginação sem OFFSET; recomendado para percorrer muitos registros. Sem cursor, page é limitado a um deslocamento máximo.' })
   listar(
     @Query() query: PaginationQueryDto,
     @Res({ passthrough: true }) response: Response,
@@ -97,6 +98,7 @@ export class ImoveisController {
   @ApiQuery({ name: 'maxLat', required: true, type: Number, example: -8.7 })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 50 })
+  @ApiQuery({ name: 'cursor', required: false, description: 'Cursor opaco de meta.nextCursor para paginação sem OFFSET; recomendado para percorrer muitos registros. Sem cursor, page é limitado a um deslocamento máximo.' })
   bbox(
     @Query() query: BboxQueryDto,
     @Res({ passthrough: true }) response: Response,

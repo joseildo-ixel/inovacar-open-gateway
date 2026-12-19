@@ -74,6 +74,29 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
       });
   });
 
+  it('S-04: percorre a base inteira por cursor, sem repetições, e bloqueia bbox/OFFSET abusivos', async () => {
+    const vistos = new Set<string>();
+    let cursor: string | null = null;
+    let paginas = 0;
+    do {
+      const url: string = `/api/v1/imoveis?limit=100${cursor ? `&cursor=${cursor}` : ''}`;
+      const { body } = await request(app.getHttpServer()).get(url).expect(200);
+      for (const item of body.data as Array<{ codImovel: string }>) {
+        expect(vistos.has(item.codImovel)).toBe(false);
+        vistos.add(item.codImovel);
+      }
+      cursor = body.meta.nextCursor ?? null;
+      paginas += 1;
+    } while (cursor && paginas < 1000);
+    const total = await request(app.getHttpServer()).get('/api/v1/imoveis?limit=1').expect(200);
+    expect(vistos.size).toBe(total.body.meta.total);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/imoveis/bbox?minLon=-180&minLat=-90&maxLon=180&maxLat=90')
+      .expect(400);
+    await request(app.getHttpServer()).get('/api/v1/imoveis?page=500&limit=100').expect(400);
+  });
+
   it('records Redis cache miss and hit', async () => {
     const key = 'integration:redis:hit-miss';
     await redis.invalidateByPrefix('integration:redis:');

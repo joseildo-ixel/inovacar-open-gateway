@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Imovel } from './imovel.entity';
 
 const toInt = ({ value }: { value: unknown }) => {
@@ -23,6 +23,11 @@ export class PaginationQueryDto {
   @Min(1)
   @Max(100)
   limit = 50;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  cursor?: string;
 
   @IsOptional()
   @IsString()
@@ -135,6 +140,11 @@ export class BboxQueryDto {
   @Min(1)
   @Max(500)
   limit = 50;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  cursor?: string;
 }
 
 export class ExportQueryDto {
