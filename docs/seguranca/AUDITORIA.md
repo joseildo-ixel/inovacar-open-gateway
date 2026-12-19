@@ -26,7 +26,7 @@ Severidade com justificativa estilo CVSS 3.1 (AV=vetor, AC=complexidade, PR=priv
 | S-10 | `busca` e `municipio` sem índice utilizável | Média (D:L hoje, M em escala) | `src/imoveis.service.ts:701-703, 729-733` | `LIKE '%…%'` com `%`/`_` do usuário não escapados; `LOWER(municipio)` ignora o btree; sem limite de tamanho | Varredura sequencial a cada busca | Escapar curingas, limite de tamanho, prefixo (`LIKE 'x%'`) e índice funcional/`pg_trgm` | Esc | Corrigido (ddfb1f5, 73102e6) |
 | S-11 | Seed no boot lê o GPKG inteiro em memória | Média (D:M em escala) | `src/imoveis.service.ts:57-60, 80-142` | `readFileSync` + `sql.js` carregam o arquivo todo; `AUTO_SEED_ON_BOOT` ligado por padrão | Com um estado inteiro, o boot estoura memória e todas as réplicas reimportam | Seed desligado por padrão em produção, usar o comando `npm run seed` | Esc, Mat | **Corrigido** (2ª rodada): dicionário persistido em `dicionario_dados` (migration 004); o GeoPackage só é lido quando há o que importar. Residual: a ingestão em si ainda carrega o arquivo em memória |
 | S-12 | Imagem Docker com vulnerabilidades HIGH e sem controles de base | Média | `Dockerfile:1,16` | trivy image: 25 HIGH, 12 MEDIUM. `busybox`/`ssl_client` (CVE-2026-124747, corrigido em `-r12`) e `tar` 7.5.22 do npm embutido na imagem base (não é o `tar` do app, alcance em runtime improvável). Base `node:24-alpine` sem digest; sem `HEALTHCHECK` (DS-0026) | Cadeia de suprimentos | Fixar por digest, `apk upgrade`, `HEALTHCHECK`, remover npm da imagem final | Mat | Corrigido (607e5d5): trivy image 25 HIGH/12 MEDIUM/3 LOW → 0 |
-| S-13 | Banco usa superusuário; Redis sem senha | Média | `docker-compose.yml:6-9, 21-28, 43-44` | App conecta com `POSTGRES_USER` (dono do esquema e do cluster); Redis sem `requirepass` | Qualquer injeção ou RCE vira controle total do banco | Papel `app_ro` só com `SELECT` para a API; senha no Redis | Mat | **Implementado e validado em ambiente isolado** (2ª rodada): `npm run db:app-user` cria usuário só com `SELECT`; o Compose o usa se `APP_DB_USER` estiver definido. **Não ativado** no banco local real nem no Render. Redis com senha (607e5d5) |
+| S-13 | Banco usa superusuário; Redis sem senha | Média | `docker-compose.yml:6-9, 21-28, 43-44` | App conecta com `POSTGRES_USER` (dono do esquema e do cluster); Redis sem `requirepass` | Qualquer injeção ou RCE vira controle total do banco | Papel `app_ro` só com `SELECT` para a API; senha no Redis | Mat | **Corrigido; ativado no ambiente local em 2026-12-19** (§3.3): a API usa `inovacar_api`, só com `SELECT`. **Não ativado** no Render/Neon. Redis com senha (607e5d5) |
 | S-14 | CI sem SAST, segredos e imagem; permissões e actions soltas | Média | `.github/workflows/ci.yml` | Sem `permissions:`, actions por tag (`@v4`), sem semgrep, gitleaks, trivy; `npm audit` cobre só `--omit=dev` | PRs com segredo ou vulnerabilidade passam | Jobs de semgrep, gitleaks, trivy; `permissions: contents: read`; fixar por SHA | Mat | Corrigido (7bc065e) |
 | S-15 | Sal de auditoria padrão conhecido fora de produção | Média-Baixa (C:L) | `src/imoveis.controller.ts:235-237` | `'inovacar-piloto-audit-salt'` hardcoded quando `NODE_ENV!=='production'`; IPv4 é pequeno demais para HMAC com sal público | Logs de dev/homologação reversíveis para IP | Exigir `AUDIT_IP_SALT` em qualquer ambiente real | Mat | Corrigido (f929519) |
 | S-16 | Auditoria só nas exportações; retenção só em texto | Média-Baixa | `src/imoveis.controller.ts:256-262`; `src/imoveis.dto.ts:280` | `EXPORT_AUDIT` existe; consultas por código (`compliance`, `sobreposicoes`) não geram trilha; "30 dias" depende do coletor externo | LGPD: trilha incompleta, retenção não comprovada | Log estruturado de todas as consultas por código (com IP em HMAC), política documentada | Mat, Ader | Corrigido (f929519); retenção continua dependendo do coletor de logs |
@@ -35,7 +35,7 @@ Severidade com justificativa estilo CVSS 3.1 (AV=vetor, AC=complexidade, PR=priv
 | S-19 | Pacote `@nestjs/observe` com licença não-OSI e sem uso | Baixa | `package.json:23` | trivy: licença "SEE LICENSE IN LICENSE" (desconhecida); não há `ObserveModule` em `src/app.module.ts` | Conflita com o requisito de código aberto/sem lock-in | Remover a dependência ou validar a licença (**remover exige seu ok**) | Ader | Corrigido (6df5fdf) |
 | S-20 | Exemplo com TLS desativado | Baixa | `.env.example:8` | `DB_SSL_REJECT_UNAUTHORIZED=false` | Cópia direta cria conexão sem verificação de certificado | Padrão `true` e comentário | Mat | Corrigido (9abe6ab) |
 | S-21 | Lógica do cabeçalho `X-Truncated` | Baixa | `src/imoveis.controller.ts:263` | `total >= 500` marca como truncado um resultado de exatamente 500 itens | Informação enganosa a clientes | Comparar com `totalCount` | Ader | Corrigido (9abe6ab) |
-| S-22 | Cobertura de branches abaixo do ideal; sem testes de segurança | Baixa | `package.json:60-65` | 78,9 % branches; nenhum teste de limites, autorização, rate limit ou headers | Regressões de segurança passam | Fase 4 | Mat | Parcial: 54 → 193 testes unitários + 49 e2e reais; branches 78,9 % → 78,9 % (era 80,6 % na 1ª rodada; a meta de elevar a cobertura de branches não foi atingida) |
+| S-22 | Cobertura de branches abaixo do ideal; sem testes de segurança | Baixa | `package.json:60-65` | 78,9 % branches; nenhum teste de limites, autorização, rate limit ou headers | Regressões de segurança passam | Fase 4 | Mat | Parcial: 54 → 196 testes unitários + 49 e2e reais; branches 78,9 % → 79,1 % (era 80,6 % na 1ª rodada; a meta de elevar a cobertura de branches não foi atingida) |
 | S-23 | Shutdown sem hooks; arquivos residuais | Baixa | `src/main.ts`; `projeto-completo.txt`, `repo-main-limpo/` | Sem `enableShutdownHooks`; arquivo vazio versionado; pasta vazia local | Higiene | Habilitar hooks; remover arquivo (**exige seu ok**) | Mat | Corrigido (6df5fdf, f416d3a) |
 | I-01 | Sem upload, SSRF, desserialização, template, LDAP ou comando de sistema | Info | `src/` | Semgrep 0 achados; ingestão só lê arquivos do repositório | Não aplicável | Manter | Mat | Verificado |
 | I-02 | SQL parametrizado | Info | `src/imoveis.service.ts:219-231` | Valores via parâmetros; a única interpolação (`geometryExpression`) deriva de SRID restrito a 4326/4674 | Sem injeção encontrada | Manter | Mat | Verificado |
@@ -98,6 +98,42 @@ Problemas encontrados e corrigidos nesta rodada, nos testes e no CI:
 - as suítes e2e rodavam em paralelo no mesmo banco (contagens instáveis): agora rodam em série;
 - o teste dos índices de S-10 usava termos que casam com todas as linhas.
 
+## 3.3 Ativação do S-13 no ambiente local (2026-12-19)
+
+Feita somente no ambiente local, depois de ensaiada em um clone restaurado do backup. Nada foi alterado no Render nem no Neon.
+
+| Etapa | Resultado |
+|---|---|
+| Backup (`pg_dump -Fc` e globais), fora do repositório | restaurado em container isolado sem erros, com as mesmas somas de verificação |
+| Integridade de `imoveis_car` | 1.919 linhas, 1.919 geometrias válidas; somas de registros e de geometrias iguais antes, depois de cada etapa e ao final |
+| Migrations 001–004 | aplicadas (só `CREATE ... IF NOT EXISTS`). A 001 criou 5 índices btree redundantes com os que o `synchronize` já tinha criado com outros nomes; mantidos |
+| Seed | executado apenas para gravar o dicionário (13 campos); nenhum imóvel inserido ou alterado |
+| API reconstruída | usuário `inovacar_api`, sem erros nem avisos no log |
+| Rotas, cache, exportações, chaves de API | verificados contra a API local; chaves de teste removidas depois |
+| Escrita com o usuário da API | `UPDATE`, `DELETE`, `TRUNCATE`, `DROP`, `INSERT` em `api_keys`, `CREATE TABLE` e `CREATE ROLE` negados |
+| Portal e Swagger (Edge headless) | nenhuma violação de CSP |
+| Unitários / e2e isolado / lint / build | 196 / 49 passando; lint e build sem erros |
+
+Defeito encontrado no ensaio e corrigido: com usuário somente leitura e o dicionário ainda não gravado, a API encerrava no boot.
+Agora registra um aviso, serve o dicionário lido do GeoPackage e segue no ar.
+
+## 3.4 Vulnerabilidades altas em dependências de desenvolvimento (proposta, não aplicada)
+
+As duas vêm de `@nestjs/mau@0.2.9` (CLI de implantação, fora da imagem de produção): `undici@6.20.1` e, via
+`inquirer` → `external-editor`, `tmp@0.0.33`. `npm audit fix --force` faria *downgrade* para `mau@0.0.6`; não recomendado.
+Alternativa testada em uma cópia do projeto, em `package.json`:
+
+```json
+"overrides": {
+  "@nestjs/mau": { "undici": "^6.29.2" },
+  "external-editor": { "tmp": "^0.2.7" }
+}
+```
+
+Na cópia: `npm audit` passou de 24 (2 altas) para 19 (0 altas); lint e build sem erros; 195 de 196 testes passaram
+(o restante exige um repositório git, que a cópia não tem); `mau --help` e a carga do `external-editor` funcionam.
+**Não testado:** uma implantação real com `mau`. Se o projeto não usa `npm run deploy`, remover `@nestjs/mau` é a opção mais simples.
+
 ## 4. Não verificado
 
 - **Teste de carga:** executado via Docker (k6). Limitações em `docs/seguranca/carga/RESULTADOS.md` (um nó, Docker Desktop, dados de um município; caudas a 4× inconclusivas).
@@ -109,6 +145,5 @@ Problemas encontrados e corrigidos nesta rodada, nos testes e no CI:
 - **CORS em produção e proxy reverso real:** dependem do deploy.
 - **Branches remotas já publicadas:** a credencial de S-01 continua nelas. Foi revogada no ambiente local em 2026-12-19; não verificamos se foi reaproveitada em outros ambientes.
 - **Pipeline do GitHub Actions:** o workflow novo foi validado (YAML) e seus comandos de segurança foram executados localmente com os mesmos digests, mas **ainda não rodou no GitHub**.
-- **S-13 em ambientes reais:** o usuário somente leitura não foi criado no banco local real nem no Neon/Render.
-- **Banco local real:** não tem `schema_migrations` nem `api_keys` (foi criado por `synchronize`); chaves de API não funcionam nele até aplicar as migrations (testado só no clone).
+- **S-13 em produção:** o usuário somente leitura não foi criado no Neon/Render.
 - **Produção (Render/Neon):** nada foi alterado nem verificado; a demonstração pública continua com a versão implantada, e o reaproveitamento da credencial de S-01 lá não foi conferido.

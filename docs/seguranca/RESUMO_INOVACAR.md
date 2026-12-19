@@ -8,11 +8,11 @@ Todos os números abaixo foram medidos nesta auditoria (testes e cobertura na 2�
 | Indicador | Antes (`33e1e69`) | Depois | Fonte |
 |---|---|---|---|
 | Achados Altos | 5 | 0 abertos (4 corrigidos; 1 com credencial antiga revogada no ambiente local; reaproveitamento fora dele não verificado) | `AUDITORIA.md` |
-| Achados Médios | 11 | 10 corrigidos, 1 implementado e validado, pendente de ativação nos ambientes (S-13) | `AUDITORIA.md` |
+| Achados Médios | 11 | 11 corrigidos (S-13 ativado no ambiente local; pendente na demonstração pública) | `AUDITORIA.md` |
 | Achados Baixos | 7 | 5 corrigidos, 1 parcial, 1 aceito | `AUDITORIA.md` |
 | Vulnerabilidades na imagem Docker (trivy) | 40 (25 altas, 12 médias, 3 baixas) | **0** | trivy image |
-| Testes unitários / e2e reais | 54 / 11 | **193 / 49** | jest |
-| Cobertura de linhas / branches | 94,9 % / 78,9 % | 94,6 % / 78,9 % | `npm test --coverage` |
+| Testes unitários / e2e reais | 54 / 11 | **196 / 49** | jest |
+| Cobertura de linhas / branches | 94,9 % / 78,9 % | 94,7 % / 79,1 % | `npm test --coverage` |
 | Sobreposição espacial, latência mediana (k6, ~100 req/s) | 48–56 ms | **12,5–14,4 ms** (~4× mais rápida) | `carga/RESULTADOS.md` |
 | Plano de execução da sobreposição (1.919 imóveis) | Seq Scan, 760 ms | Index Scan GiST, 116 ms, mesmo resultado | `EXPLAIN ANALYZE` |
 | Bbox do planeta (requisição abusiva) | 200 com 489.691 bytes, consulta ao banco | **400 com 161 bytes**, sem consulta ao banco | sonda `curl` |
@@ -56,7 +56,7 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 5. "O limite de requisições responde 429 com Retry-After e é compartilhado entre réplicas pelo Redis; com a configuração padrão, forjar X-Forwarded-For não burla a cota."
 6. "Para percorrer a base, a API oferece paginação por cursor, sem OFFSET nem contagem total, e recusa consultas de área ou deslocamento abusivos."
 7. "Nenhum dado pessoal é exposto: o esquema não tem titularidade, CPF/CNPJ nem contato, e um teste automatizado barra esses campos nas respostas."
-8. "193 testes unitários e 49 testes de integração reais (PostGIS e Redis) cobrem injeção, limites, perfis, cabeçalhos de segurança e rate limit; o CI roda gitleaks, semgrep, trivy e npm audit em todo PR."
+8. "196 testes unitários e 49 testes de integração reais (PostGIS e Redis) cobrem injeção, limites, perfis, cabeçalhos de segurança e rate limit; o CI roda gitleaks, semgrep, trivy e npm audit em todo PR."
 
 ## 4. Riscos que ainda restam e próximo passo
 
@@ -65,7 +65,7 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 | Credencial antiga de banco no histórico do git e nas branches remotas (S-01) | Mitigado no código. **Revogado em 2026-12-19** no ambiente local; reaproveitamento fora dele não foi verificado | Conferir outros ambientes onde a senha possa ter sido usada; considerar rotação periódica |
 | Capacidade sob saturação (4× a taxa): a piora de P99 vista na 1ª rodada não se reproduziu na 2ª, mas o ambiente é ruidoso demais para afirmar igualdade | Inconclusivo; nenhuma regressão demonstrada | Medir em hardware dedicado, com gerador de carga separado |
 | Escala nacional não testada: só 1.919 imóveis de um município; um nó | Não comprovado | Carregar um estado inteiro, repetir `EXPLAIN` e k6; particionar/índices por UF |
-| Usuário somente leitura (S-13) pronto, mas não ativado no banco local real nem no Render | Pendente de operação | Aplicar migrations, rodar `seed` e `db:app-user`, definir `APP_DB_*` |
+| Usuário somente leitura (S-13) ativo só no ambiente local | Pendente na demonstração pública (Neon/Render) | Na implantação: migrations, `seed`, `db:app-user` e `APP_DB_*` |
 | A ingestão ainda carrega o GeoPackage inteiro em memória (só quando há o que importar) | Residual de S-11 | Ingestão em streaming antes de carregar um estado inteiro |
 | A demonstração pública no Render não tem as correções desta branch | Não implantado | Revisar, fazer merge e implantar; conferir a credencial usada lá |
 | Reidentificação indireta via cruzamento com o SICAR (R1) | Residual inerente | Avaliar com o SICAR a granularidade das geometrias; manter cotas e limites |
@@ -74,4 +74,4 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 | Retenção de logs de 30 dias é política, não aplicada pela aplicação | Pendente de operação | Definir o coletor de logs e a retenção efetiva |
 | Pipeline novo ainda não executou no GitHub | Validado localmente com os mesmos comandos | Abrir o PR e confirmar o verde |
 | Aderência a OGC API – Features | Não implementada; filtros (`bbox`, `limit`, `cursor`) e GeoJSON já seguem o mesmo modelo | Expor `/collections/imoveis/items` mapeando `bbox`, `limit` e `cursor` |
-| Duas vulnerabilidades altas em devDependencies (`tmp`, `undici` via `@nestjs/mau`) | Só desenvolvimento; correção exige downgrade | Atualizar quando houver versão corrigida |
+| Duas vulnerabilidades altas em devDependencies (`tmp`, `undici` via `@nestjs/mau`) | Só desenvolvimento; correção por `overrides` testada em cópia, não aplicada (`AUDITORIA.md` §3.4) | Aprovar e aplicar |
