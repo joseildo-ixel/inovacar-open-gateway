@@ -130,16 +130,26 @@ Validado em clone limpo com `npm ci`: lint e build sem erros, 197 unitários, 49
 | completo | 24 (2 altas, 19 moderadas, 3 baixas) | 19 (0 altas, 18 moderadas, 1 baixa) |
 | `--omit=dev` | 0 | 0 |
 
-As 19 restantes vêm de avisos em dois pacotes; as demais entradas são dependentes deles.
+**Correção do `minimatch` aplicada (2026-12-19).** `overrides: {"@nestjs/cli": {"minimatch": "^11.0.10"}}` levou o `minimatch` do
+`@nestjs/cli` de 11.0.9 para 11.0.19 (e, por exigência dele, `@isaacs/nonrecursive-glob-match` de 1.1.0 para 1.1.9). Nenhuma outra versão mudou.
+`npm audit`: **18 (todas moderadas)**; `--omit=dev`: 0. Em clone limpo com `npm ci`: lint, build, 197 unitários, 49 e2e e `docker build` passaram;
+a CLI responde (`nest --version`, `info`, `generate --dry-run` e `build` copiando assets com exclusão, que é o código que usa `minimatch`).
 
-| Origem | Instalado / exigido por | Aviso | Correção compatível |
+### As 18 moderadas restantes
+
+Nascem de dois pacotes usados pelo Jest; as outras 16 entradas só dependem deles.
+
+| Pacote com aviso | Instalado / exigido por | Avisos | Limitação |
 |---|---|---|---|
-| `minimatch` | 11.0.9, fixado pelo `@nestjs/cli` 12.0.15 | GHSA-3924-r96c-gp9w (baixa) e os dois moderados abaixo | **Sim, testada em clone e não aplicada:** `overrides: {"@nestjs/cli": {"minimatch": "^11.0.10"}}`; audit cai para 18 (0 baixas), lint e build ok |
-| `minimatch` | 10.2.6 e 9.0.9, via `glob` e `test-exclude` (Jest) | GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 (moderadas) | Não: o aviso só exclui 11.0.8 em diante, outra versão principal |
-| `glob` | 13.0.7 (Jest 30.5.2) e 10.5.0 (`test-exclude` 7) | GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g (moderadas) | Não: exigiria 14.0.6 ou mais, fora das faixas que o Jest aceita |
+| `glob` | 13.0.7 (`jest-config`, `jest-runtime`, `@jest/reporters`) e 10.5.0 (`test-exclude`) | GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g | a correção completa exige 14.0.6 ou mais, fora das faixas declaradas (`^13`, `^10`) |
+| `minimatch` | 10.2.6 e 9.0.9 (via `glob` e `test-exclude`) | GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 | a correção exige 11.x, outra versão principal |
 
-`npm audit` indica `fix=true`, mas `npm audit fix` sem `--force` só atualizou `babel-plugin-istanbul` (8.0.0 → 8.0.2) e não reduziu a contagem.
-Jest, `ts-jest` e `@nestjs/cli` já estavam nas versões mais recentes. São ferramentas de teste e build, fora da imagem de produção.
+Entradas dependentes: `jest`, `jest-cli`, `jest-config`, `jest-circus`, `jest-runner`, `jest-runtime`, `jest-snapshot`,
+`jest-resolve-dependencies`, `@jest/core`, `@jest/expect`, `@jest/globals`, `@jest/reporters`, `@jest/transform`, `babel-jest`,
+`babel-plugin-istanbul` e `test-exclude`.
+
+Jest 30.5.2 era a versão mais recente em 2026-12-19. Forçar versões principais por `overrides` poderia quebrar os testes e a cobertura, por
+isso não foi feito. São ferramentas de teste, fora da imagem de produção; reavaliar a cada versão do Jest.
 
 ## 3.5 Publicação da API no Docker
 
