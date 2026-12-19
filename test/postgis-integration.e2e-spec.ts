@@ -7,6 +7,7 @@ import { DataSource, Repository } from 'typeorm';
 import type { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
 import { buildDatabaseOptions } from '../src/database.config';
 import { generateApiKey, hashApiKey } from '../src/api-keys';
+import { RedisThrottlerStorage } from '../src/redis-throttler.storage';
 import { AppModule } from '../src/app.module';
 import { RedisCacheService } from '../src/redis.service';
 import { Imovel } from '../src/imovel.entity';
@@ -34,6 +35,8 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
     for (let attempt = 0; attempt < 20 && !(await redis.ping()); attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    // cotas de rate limit ficam no Redis (S-08): zera as de execuções anteriores
+    await redis.invalidateByPrefix('throttle:');
   });
 
   it('creates real PostGIS geometry and serves bbox and overlap routes', async () => {
@@ -161,6 +164,24 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
       expect(mun.map((l) => l['QUERY PLAN']).join('\n')).toContain('idx_imoveis_car_municipio_lower');
     });
     expect(typeof plano).toBe('function');
+  });
+
+  it('S-08: duas réplicas compartilham a cota de rate limit pelo Redis real', async () => {
+    const replicaA = new RedisThrottlerStorage();
+    const replicaB = new RedisThrottlerStorage();
+    const chave = `e2e-${Date.now()}`;
+    try {
+      await replicaA.increment(chave, 5_000, 2, 0, 'default');
+      await replicaB.increment(chave, 5_000, 2, 0, 'default');
+      const terceira = await replicaA.increment(chave, 5_000, 2, 0, 'default');
+      expect(terceira.totalHits).toBe(3);
+      expect(terceira.isBlocked).toBe(true);
+      expect(terceira.timeToExpire).toBeGreaterThan(0);
+      expect(terceira.timeToExpire).toBeLessThanOrEqual(5);
+    } finally {
+      await replicaA.onModuleDestroy();
+      await replicaB.onModuleDestroy();
+    }
   });
 
   it('records Redis cache miss and hit', async () => {
