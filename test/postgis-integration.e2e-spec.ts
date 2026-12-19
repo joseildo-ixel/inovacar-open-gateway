@@ -6,6 +6,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import type { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
 import { buildDatabaseOptions } from '../src/database.config';
+import { generateApiKey, hashApiKey } from '../src/api-keys';
 import { AppModule } from '../src/app.module';
 import { RedisCacheService } from '../src/redis.service';
 import { Imovel } from '../src/imovel.entity';
@@ -113,6 +114,24 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
     } finally {
       await dataSource.destroy();
     }
+  });
+
+  it('S-05: chave de API válida, revogada e ausente (anônimo) contra a aplicação real', async () => {
+    const repository = app.get<Repository<Imovel>>(getRepositoryToken(Imovel));
+    const valida = generateApiKey();
+    const revogada = generateApiKey();
+    await repository.manager.query(
+      `INSERT INTO api_keys (key_hash, label, profile, expires_at, revoked_at) VALUES
+        ($1, 'e2e valida', 'pesquisador', now() + interval '1 day', NULL),
+        ($2, 'e2e revogada', 'pesquisador', now() + interval '1 day', now())`,
+      [hashApiKey(valida), hashApiKey(revogada)],
+    );
+
+    await request(app.getHttpServer()).get('/api/v1/dicionario').expect(200);
+    await request(app.getHttpServer()).get('/api/v1/dicionario').set('X-API-Key', valida).expect(200);
+    await request(app.getHttpServer()).get('/api/v1/dicionario').set('X-API-Key', revogada).expect(401);
+    await request(app.getHttpServer()).get('/api/v1/dicionario').set('X-API-Key', 'inv_x').expect(401);
+    await repository.manager.query(`DELETE FROM api_keys WHERE label LIKE 'e2e %'`);
   });
 
   it('records Redis cache miss and hit', async () => {

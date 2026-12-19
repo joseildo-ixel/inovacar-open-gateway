@@ -48,6 +48,7 @@ export async function bootstrap() {
       'API pública granular e dicionário de dados interativo do Cadastro Ambiental Rural (CAR), em conformidade com a LGPD e padrões e-PING.',
     )
     .setVersion('1.0.0')
+    .addApiKey({ type: 'apiKey', name: 'X-API-Key', in: 'header', description: 'Opcional. Chave pessoal (perfil pesquisador, instituicao_financeira ou administrador) com cota maior. Sem chave, o acesso anônimo continua disponível.' }, 'api-key')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
