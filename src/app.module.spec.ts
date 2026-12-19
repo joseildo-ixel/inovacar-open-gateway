@@ -26,7 +26,7 @@ describe('AppModule configuration', () => {
 
     jest.isolateModules(() => {
       const { AppModule } = require('./app.module') as typeof import('./app.module');
-      expect(Reflect.getMetadata('providers', AppModule)).toHaveLength(3);
+      expect(Reflect.getMetadata('providers', AppModule)).toHaveLength(4);
     });
   });
 });

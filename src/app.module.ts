@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -9,6 +9,8 @@ import { ImoveisService } from './imoveis.service';
 import { ImoveisController } from './imoveis.controller';
 import { PortalController } from './portal.controller';
 import { RedisCacheService } from './redis.service';
+import { buildDatabaseOptions } from './database.config';
+import { DatabaseTimeoutFilter } from './db-timeout.filter';
 
 @Module({
   imports: [
@@ -17,19 +19,7 @@ import { RedisCacheService } from './redis.service';
       exclude: ['/api/{*path}'],
     }),
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]),
-    TypeOrmModule.forRoot({
-      type: 'postgres',
-      host: process.env.DB_HOST || 'localhost',
-      port: Number(process.env.DB_PORT) || 5432,
-      username: process.env.DB_USER || 'inovacar',
-      password: process.env.DB_PASSWORD,
-      database: process.env.DB_NAME || 'inovacar_db',
-      ssl: process.env.DB_SSL === 'true'
-        ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
-        : false,
-      entities: [Imovel],
-      synchronize: process.env.DB_SYNCHRONIZE === 'true',
-    }),
+    TypeOrmModule.forRoot(buildDatabaseOptions()),
     TypeOrmModule.forFeature([Imovel]),
   ],
   controllers: [ImoveisController, PortalController],
@@ -37,6 +27,7 @@ import { RedisCacheService } from './redis.service';
     ImoveisService,
     RedisCacheService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_FILTER, useClass: DatabaseTimeoutFilter },
   ],
 })
 export class AppModule {}

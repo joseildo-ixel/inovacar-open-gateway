@@ -3,7 +3,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
+import type { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
+import { buildDatabaseOptions } from '../src/database.config';
 import { AppModule } from '../src/app.module';
 import { RedisCacheService } from '../src/redis.service';
 import { Imovel } from '../src/imovel.entity';
@@ -95,6 +97,22 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
       .get('/api/v1/imoveis/bbox?minLon=-180&minLat=-90&maxLon=180&maxLat=90')
       .expect(400);
     await request(app.getHttpServer()).get('/api/v1/imoveis?page=500&limit=100').expect(400);
+  });
+
+  it('S-06: o PostgreSQL cancela consultas acima do statement_timeout configurado', async () => {
+    const dataSource = new DataSource({
+      ...(buildDatabaseOptions({ ...process.env, DB_STATEMENT_TIMEOUT_MS: '300' }) as PostgresConnectionOptions),
+    });
+    await dataSource.initialize();
+    try {
+      const inicio = Date.now();
+      await expect(dataSource.query('SELECT pg_sleep(3)')).rejects.toMatchObject({
+        driverError: { code: '57014' },
+      });
+      expect(Date.now() - inicio).toBeLessThan(2000);
+    } finally {
+      await dataSource.destroy();
+    }
   });
 
   it('records Redis cache miss and hit', async () => {
