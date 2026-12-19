@@ -4,6 +4,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
+import { resolveTrustProxy } from './trust-proxy';
 
 export async function bootstrap() {
   if (process.env.NODE_ENV === 'production' && !process.env.AUDIT_IP_SALT?.trim()) {
@@ -11,7 +12,7 @@ export async function bootstrap() {
   }
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  app.set('trust proxy', 1);
+  app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {

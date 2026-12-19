@@ -45,6 +45,7 @@ services:
       DB_NAME: ${DB_NAME:-inovacar_db}
       DB_SSL: ${DB_SSL:-false}
       DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       AUDIT_IP_SALT: ${AUDIT_IP_SALT:?erro_defina_AUDIT_IP_SALT}
       REDIS_URL: redis://redis:6379
       CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3000}"

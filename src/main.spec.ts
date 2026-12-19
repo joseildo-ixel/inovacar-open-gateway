@@ -46,7 +46,7 @@ describe('application bootstrap', () => {
     await bootstrap();
 
     expect(createApp).toHaveBeenCalledTimes(1);
-    expect(app.set).toHaveBeenCalledWith('trust proxy', 1);
+    expect(app.set).toHaveBeenCalledWith('trust proxy', false);
     expect(app.use).toHaveBeenCalledTimes(1);
     expect(helmet).toHaveBeenCalledWith({
       contentSecurityPolicy: {
