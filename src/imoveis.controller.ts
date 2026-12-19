@@ -1,4 +1,4 @@
-import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Logger, Param, Query, Req, Res, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Request } from 'express';
 import {
@@ -14,6 +14,12 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { exportLimit } from './api-profiles';
 import { auditEvent } from './audit';
+import {
+  CACHE_CONTROL_NO_STORE,
+  CACHE_CONTROL_PUBLIC,
+  CacheControl,
+  CacheControlInterceptor,
+} from './http-cache';
 import { ImoveisService } from './imoveis.service';
 import {
   BboxResponseDto,
@@ -29,6 +35,7 @@ import {
 } from './imoveis.dto';
 
 @ApiTags('CAR Open Gateway (Dados Abertos & Compliance)')
+@UseInterceptors(CacheControlInterceptor)
 @Controller('api/v1')
 export class ImoveisController {
   private readonly logger = new Logger(ImoveisController.name);
@@ -36,6 +43,7 @@ export class ImoveisController {
   constructor(private readonly imoveisService: ImoveisService) {}
 
   @Get('health')
+  @CacheControl(CACHE_CONTROL_NO_STORE)
   @ApiOperation({ summary: 'Verifica disponibilidade do gateway e conexão com o banco' })
   @ApiOkResponse({ type: HealthResponseDto })
   async health() {
@@ -43,6 +51,7 @@ export class ImoveisController {
   }
 
   @Get('estatisticas')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({ summary: 'Indicadores consolidados de regularidade ambiental e perfil fundiário' })
   @ApiOkResponse({ type: EstatisticasResponseDto })
   estatisticas() {
@@ -50,6 +59,7 @@ export class ImoveisController {
   }
 
   @Get('dicionario')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({ summary: 'Metadados oficiais dos campos publicados no GeoPackage do SICAR' })
   @ApiOkResponse({ type: DicionarioFieldResponseDto, isArray: true })
   dicionario() {
@@ -57,6 +67,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({
     summary: 'Consulta granular paginada de imóveis do CAR (evita download de bases estaduais completas)',
   })
@@ -90,6 +101,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/bbox')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({ summary: 'Lista imóveis que intersectam uma caixa delimitadora em longitude/latitude' })
   @ApiOkResponse({ type: BboxResponseDto })
   @ApiBadRequestResponse({ description: 'Parâmetros de bounding box inválidos' })
@@ -111,6 +123,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/export')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
   @ApiOperation({ summary: 'Exportação aberta de até 500 imóveis em GeoJSON ou CSV' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou formato inválidos.' })
@@ -139,6 +152,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/geojson')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato GeoJSON' })
   @ApiOkResponse({ description: 'Arquivo de exportação GeoJSON (FeatureCollection).' })
@@ -167,6 +181,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/csv')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato CSV' })
   @ApiOkResponse({ description: 'Arquivo de exportação CSV.' })
@@ -196,6 +211,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/:codImovel/sobreposicoes')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({
     summary: 'Identifica sobreposições espaciais indicativas com outros imóveis',
     description:
@@ -270,6 +286,7 @@ export class ImoveisController {
   }
 
   @Get('compliance/:codImovel')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({
     summary: 'Parecer indicativo preliminar da situação cadastral do imóvel no SICAR',
     description:

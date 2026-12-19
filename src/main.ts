@@ -5,6 +5,7 @@ import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import { resolveTrustProxy } from './trust-proxy';
+import { stableEtag } from './http-cache';
 
 export async function bootstrap() {
   if (process.env.NODE_ENV === 'production' && !process.env.AUDIT_IP_SALT?.trim()) {
@@ -13,6 +14,7 @@ export async function bootstrap() {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
+  app.set('etag', stableEtag);
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
