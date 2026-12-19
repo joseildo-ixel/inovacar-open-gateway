@@ -9,7 +9,10 @@ import {
   ApiOperation,
   ApiParam,
   ApiQuery,
+  ApiSecurity,
   ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { exportLimit } from './api-profiles';
@@ -35,6 +38,9 @@ import {
 } from './imoveis.dto';
 
 @ApiTags('CAR Open Gateway (Dados Abertos & Compliance)')
+@ApiSecurity('api-key')
+@ApiUnauthorizedResponse({ description: 'Chave de API enviada em X-API-Key é inválida, expirada ou revogada. Sem o cabeçalho o acesso anônimo é permitido.' })
+@ApiTooManyRequestsResponse({ description: 'Cota por minuto excedida para o perfil. Veja o cabeçalho Retry-After (segundos).' })
 @UseInterceptors(CacheControlInterceptor)
 @Controller('api/v1')
 export class ImoveisController {
