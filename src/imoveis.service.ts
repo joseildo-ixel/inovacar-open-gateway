@@ -39,6 +39,8 @@ interface FiltrosImoveis {
   classificacaoFundiaria?: string;
 }
 
+const MAX_SOBREPOSICOES = 100;
+
 const classificarFundiariamente = (modulosFiscais: number): ClassificacaoFundiaria =>
   modulosFiscais <= 4 ? 'PEQUENA_PROPRIEDADE_ATE_4_MF' : 'ACIMA_DE_4_MF';
 
@@ -494,34 +496,28 @@ export class ImoveisService implements OnModuleInit {
   }
 
   private async consultarSobreposicoes(codImovel: string): Promise<SobreposicaoResponseDto[]> {
+    // `b.geom && a.geom` usa o índice GiST antes de qualquer função (S-03);
+    // ST_MakeValid/ST_Intersection só rodam nos candidatos que passam pelo filtro de bbox.
     const rows = await this.imovelRepo.manager.query(
       `WITH alvo AS (
-         SELECT cod_imovel, ST_MakeValid(geom) AS geom,
+         SELECT cod_imovel, geom, ST_MakeValid(geom) AS geom_valida,
            ST_Area(ST_MakeValid(geom)::geography) AS area_m2
          FROM imoveis_car
          WHERE cod_imovel = $1 AND geom IS NOT NULL
        ),
        candidatos AS (
-         SELECT cod_imovel, ST_MakeValid(geom) AS geom
-         FROM imoveis_car
-         WHERE geom IS NOT NULL
-       ),
-       intersecoes AS MATERIALIZED (
-         SELECT
-           b.cod_imovel,
-           a.area_m2,
-           ST_Intersection(a.geom, b.geom) AS geom
+         SELECT b.cod_imovel, a.area_m2, a.geom_valida AS a_geom,
+           ST_MakeValid(b.geom) AS b_geom
          FROM alvo a
-         JOIN candidatos b
-           ON b.cod_imovel <> a.cod_imovel
-          AND ST_Intersects(a.geom, b.geom)
+         JOIN imoveis_car b
+           ON b.geom && a.geom
+          AND b.cod_imovel <> a.cod_imovel
        ),
-       areas AS MATERIALIZED (
-         SELECT
-           cod_imovel,
-           area_m2,
-           ST_Area(geom::geography) AS area_intersecao_m2
-         FROM intersecoes
+       areas AS (
+         SELECT cod_imovel, area_m2,
+           ST_Area(ST_Intersection(a_geom, b_geom)::geography) AS area_intersecao_m2
+         FROM candidatos
+         WHERE ST_Intersects(a_geom, b_geom)
        )
        SELECT
          cod_imovel AS "codImovel",
@@ -530,7 +526,8 @@ export class ImoveisService implements OnModuleInit {
            AS "percentualSobreposicao"
        FROM areas
        WHERE ROUND((area_intersecao_m2 / 10000.0)::numeric, 4) > 0.01
-       ORDER BY "areaSobreposicaoHa" DESC`,
+       ORDER BY "areaSobreposicaoHa" DESC, cod_imovel ASC
+       LIMIT ${MAX_SOBREPOSICOES}`,
       [codImovel],
     ) as Array<{
       codImovel: string;

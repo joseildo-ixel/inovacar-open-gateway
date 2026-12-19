@@ -148,13 +148,13 @@ describe('ImoveisService spatial data', () => {
     const result = await service.obterSobreposicoes('PE-TARGET');
 
     expect(repository.manager.query).toHaveBeenCalledWith(
-      expect.stringContaining('ST_Intersects(a.geom, b.geom)'),
+      expect.stringContaining('ST_Intersects(a_geom, b_geom)'),
       ['PE-TARGET'],
     );
     const sql = repository.manager.query.mock.calls[0][0] as string;
     expect(sql).toContain('ST_MakeValid(geom)');
-    expect(sql).toContain('ST_Intersection(a.geom, b.geom) AS geom');
-    expect(sql).toContain('ST_Area(geom::geography) AS area_intersecao_m2');
+    expect(sql).toContain('ST_Intersection(a_geom, b_geom)');
+    expect(sql).toContain('ST_Area(ST_Intersection(a_geom, b_geom)::geography) AS area_intersecao_m2');
     expect(sql).toContain('> 0.01');
     expect(sql).toContain('ORDER BY "areaSobreposicaoHa" DESC');
     expect(sql.match(/ST_Intersection/g)).toHaveLength(1);
@@ -170,6 +170,22 @@ describe('ImoveisService spatial data', () => {
       expect.objectContaining({ totalSobreposicoes: 1 }),
       300,
     );
+  });
+
+  it('S-03: pré-filtra candidatos pelo índice GiST (&&) e limita o número de sobreposições', async () => {
+    repository.findOne.mockResolvedValue({ codImovel: 'PE-TARGET' });
+    repository.manager.query.mockResolvedValue([]);
+
+    await service.obterSobreposicoes('PE-TARGET');
+
+    const sql = repository.manager.query.mock.calls[0][0] as string;
+    expect(sql).toContain('b.geom && a.geom');
+    // Nenhuma função envolvendo a coluna geom dentro do JOIN: impediria o uso do índice.
+    const joinClause = sql.slice(sql.indexOf('JOIN imoveis_car b'), sql.indexOf('areas AS'));
+    expect(joinClause).not.toMatch(/ST_\w+\(\s*b\.geom/);
+    // Sem varredura da tabela inteira aplicando ST_MakeValid em todos os candidatos.
+    expect(sql).not.toMatch(/FROM imoveis_car\s+WHERE geom IS NOT NULL\s*\)/);
+    expect(sql).toMatch(/LIMIT 100$/);
   });
 
   it('returns 404 for an unknown property without querying PostGIS', async () => {
