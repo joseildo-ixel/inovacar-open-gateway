@@ -48,6 +48,7 @@ export async function bootstrap() {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   configureApp(app);
+  app.enableShutdownHooks(); // SIGTERM encerra pool do banco, Redis e conexões em andamento
 
   const config = new DocumentBuilder()
     .setTitle('InovaCAR Open Gateway API')

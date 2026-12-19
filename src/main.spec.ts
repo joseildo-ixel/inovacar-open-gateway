@@ -36,6 +36,7 @@ describe('application bootstrap', () => {
       use: jest.fn(),
       enableCors: jest.fn(),
       useGlobalPipes: jest.fn(),
+      enableShutdownHooks: jest.fn(),
       listen: jest.fn().mockResolvedValue(undefined),
     };
     const createApp = jest.spyOn(NestFactory, 'create').mockResolvedValue(app as never);
@@ -76,6 +77,7 @@ describe('application bootstrap', () => {
     }));
     expect(createDocument).toHaveBeenCalled();
     expect(setupSwagger).toHaveBeenCalledWith('api/docs', app, {});
+    expect(app.enableShutdownHooks).toHaveBeenCalledTimes(1);
     expect(app.listen).toHaveBeenCalledWith(3000, '0.0.0.0');
     expect(log).toHaveBeenCalledTimes(2);
   });
@@ -88,6 +90,7 @@ describe('application bootstrap', () => {
       use: jest.fn(),
       enableCors: jest.fn(),
       useGlobalPipes: jest.fn(),
+      enableShutdownHooks: jest.fn(),
       listen: jest.fn().mockResolvedValue(undefined),
     };
     jest.spyOn(NestFactory, 'create').mockResolvedValue(app as never);
