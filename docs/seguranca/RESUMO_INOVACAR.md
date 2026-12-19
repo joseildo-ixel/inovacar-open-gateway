@@ -7,7 +7,7 @@ Todos os números abaixo foram medidos nesta auditoria; fontes entre parênteses
 
 | Indicador | Antes (`33e1e69`) | Depois | Fonte |
 |---|---|---|---|
-| Achados Altos | 5 | 0 abertos (4 corrigidos; 1 depende de você revogar a credencial antiga) | `AUDITORIA.md` |
+| Achados Altos | 5 | 0 abertos (4 corrigidos; 1 com credencial antiga revogada no ambiente local; reaproveitamento fora dele não verificado) | `AUDITORIA.md` |
 | Achados Médios | 11 | 9 corrigidos, 1 parcial, 1 aberto | `AUDITORIA.md` |
 | Achados Baixos | 7 | 4 corrigidos, 1 parcial, 1 aceito, 1 aberto | `AUDITORIA.md` |
 | Vulnerabilidades na imagem Docker (trivy) | 40 (25 altas, 12 médias, 3 baixas) | **0** | trivy image |
@@ -60,7 +60,7 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 
 | Risco | Situação | Próximo passo |
 |---|---|---|
-| Credencial antiga de banco no histórico do git e nas branches remotas (S-01) | Mitigado no código; **só você pode revogar** | Trocar a senha onde foi usada; considerar rotação periódica |
+| Credencial antiga de banco no histórico do git e nas branches remotas (S-01) | Mitigado no código. **Revogado em 2026-12-19** no ambiente local; reaproveitamento fora dele não foi verificado | Conferir outros ambientes onde a senha possa ter sido usada; considerar rotação periódica |
 | Sob saturação (4× a taxa), as caudas de latência e as iterações descartadas foram piores na versão nova, em duas repetições, em ambiente ruidoso | Possível perda de folga de CPU por requisição | Medir em hardware dedicado com mais réplicas; perfilar CPU; amostrar a auditoria de consultas por código se for o custo dominante |
 | Escala nacional não testada: só 1.919 imóveis de um município; um nó | Não comprovado | Carregar um estado inteiro, repetir `EXPLAIN` e k6; particionar/índices por UF |
 | Dicionário e seed dependem do GPKG em memória no boot (S-11) | Aberto | Persistir o dicionário em tabela e ingestão fora do boot |
