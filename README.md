@@ -85,6 +85,22 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
 
    O comando inicializa o contexto Nest e executa a mesma ingestão do serviço usada no boot da API. Se o GeoPackage estiver ausente, a ingestão é ignorada com um aviso.
 
+   No boot, o GeoPackage só é lido quando há algo a importar: base vazia, imóvel sem geometria ou dicionário de dados ainda não gravado. Depois disso, o dicionário vem da tabela `dicionario_dados`. `AUTO_SEED_ON_BOOT=false` desliga a ingestão automática.
+
+4. (Recomendado) Faça a API usar um usuário de banco somente leitura. Depois da primeira subida, preencha `APP_DB_USER` e `APP_DB_PASSWORD` no `.env` e execute:
+
+   ```bash
+   # bash/Git Bash; as senhas vêm do .env e não são digitadas no comando
+   set -a; . ./.env; set +a
+   docker compose run --rm --no-deps -e DB_USER=$DB_USER -e DB_PASSWORD=$DB_PASSWORD \
+     -e APP_DB_USER=$APP_DB_USER -e APP_DB_PASSWORD=$APP_DB_PASSWORD api node dist/db-app-user.js
+   docker compose up -d api
+   ```
+
+   O usuário criado só tem `SELECT` nas tabelas que a API consulta. Migrations, seed e a CLI de chaves continuam com o dono (`DB_USER`). Fora do Docker, use `npm run db:app-user`.
+
+   Em um banco criado antes desta versão, antes do comando acima aplique as migrations e o seed com o dono, no mesmo formato, trocando o final por `node dist/run-migrations.js` e depois `node dist/seed.js`.
+
 ## API
 
 Swagger interativo: [http://localhost:3000/api/docs](http://localhost:3000/api/docs)
@@ -215,6 +231,8 @@ Resumo (detalhes em [`docs/seguranca/`](./docs/seguranca/) e [`SECURITY.md`](./S
 - **Limites que protegem a infraestrutura:** `MAX_BBOX_AREA_DEG2` (padrão 4 graus²), `MAX_PAGE_OFFSET` (padrão 10.000), `DB_STATEMENT_TIMEOUT_MS` (padrão 15.000). Para percorrer muitos registros use `cursor` (`meta.nextCursor`), que não usa `OFFSET` nem `COUNT`.
 - **Atrás de proxy/balanceador**, defina `TRUST_PROXY` com o número de saltos confiáveis (ex.: `1`). O padrão é não confiar em `X-Forwarded-For`; `true` é recusado.
 - **Cache HTTP:** as consultas enviam `Cache-Control` público e `ETag` estável (`If-None-Match` retorna `304`).
+- **Banco:** a API pode (e deve) rodar com um usuário somente leitura (`npm run db:app-user`).
+- **CSP sem `unsafe-inline`** no portal e Leaflet servido pela própria aplicação; só a página do Swagger aceita estilos inline.
 - **CI:** gitleaks, semgrep, trivy (código e imagem) e `npm audit` em todo PR, falhando em achados altos/críticos.
 - **Teste de carga reprodutível:** [`load/README.md`](./load/README.md).
 
@@ -235,7 +253,7 @@ npm test -- --coverage
 RUN_REAL_E2E=true npm run test:e2e
 ```
 
-Os testes E2E reais requerem PostgreSQL/PostGIS e Redis disponíveis, schema preparado com `npm run db:migrate` e as variáveis de conexão configuradas no ambiente.
+Os testes E2E reais requerem PostgreSQL/PostGIS e Redis disponíveis, schema preparado com `npm run db:migrate`, dados carregados com `npm run seed` e as variáveis de conexão no ambiente. **Eles gravam no banco** (imóveis e chaves de teste): use um banco descartável, nunca o de produção ou o que contém os dados que você quer preservar.
 
 ## Licença
 

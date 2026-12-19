@@ -35,6 +35,39 @@ Vazão medida (req/s, 3 repetições): antes 101.9 / 102.0 / 102.0; depois 102.0
 
 **Leitura honesta:** o ambiente é ruidoso (o p95 da consulta pontual do *mesmo* baseline foi 89 e 187 ms em duas repetições), então nenhuma diferença isolada é conclusiva. Mas o padrão se repetiu nas duas rodadas: a versão nova teve **mais iterações descartadas** (144–295 contra 67–84) e **caudas p99 maiores** na consulta pontual e no bbox. Isso é consistente com menos folga de CPU por requisição (cotas no Redis, autenticação opcional e auditoria acrescentam trabalho a cada chamada) e deve ser tratado como **possível perda de capacidade sob saturação em um único processo Node**, não como ganho. Uma tentativa de isolar a causa rodando o container sem driver de log foi inconclusiva pelo mesmo ruído. A sobreposição foi ~3× mais rápida na mediana também a 4×. Para números definitivos, repetir em hardware dedicado, com mais instâncias da API e o banco separado.
 
+## 2ª rodada (2026-12-19): investigação do P99
+
+Arquivos em `rodada2/`. Imagens do commit original (`33e1e69`, com a cota elevada) e da versão atual, mesmo PostGIS (cópia dos dados) e Redis,
+cache zerado a cada execução, 30 s por execução, 3 repetições intercaladas. Mediana das repetições [mín – máx], em ms. Erros: 0 %.
+
+### Original × versão final
+
+| Carga | Métrica | Original | Final |
+|---|---|---|---|
+| 1× | compliance P99 | 87,7 [16,4 – 225,0] | 29,2 [21,9 – 61,8] |
+| 1× | bbox P99 | 103,3 [33,6 – 289,9] | 48,2 [38,3 – 86,3] |
+| 1× | sobreposições P99 | 204,2 [168,5 – 400,3] | 68,8 [65,6 – 154,6] |
+| 1× | CPU da API por requisição | 4,57 [3,5 – 5,3] | 5,07 [4,1 – 5,8] |
+| 4× | compliance P99 | 447,8 [142,6 – 1055,2] | 237,0 [200,4 – 2401,1] |
+| 4× | bbox P99 | 1503,4 [248,7 – 2745,7] | 1168,6 [1008,9 – 3903,5] |
+| 4× | CPU da API por requisição | 2,58 [2,3 – 2,9] | 2,59 [2,6 – 3,1] |
+| 4× | iterações descartadas | 106 [30 – 154] | 84 [53 – 403] |
+
+### Isolamento por recurso (4×, versão anterior a esta rodada)
+
+| Variante | CPU/req | compliance P99 | bbox P99 |
+|---|---|---|---|
+| original | 2,50 | 1097,8 | 2226,6 |
+| atual | 2,63 | 369,2 | 1542,8 |
+| sem auditoria | 2,56 | 1259,9 | 2639,9 |
+| cotas em memória | 2,59 | 285,7 | 1710,1 |
+| ETag padrão | 2,66 | 386,7 | 1707,6 |
+
+**Conclusão:** a piora de P99 da 1ª rodada **não se reproduziu**. As faixas se sobrepõem amplamente, e a mesma versão varia até 10× entre repetições
+(gerador de carga, API e banco na mesma máquina). Desligar auditoria, cotas no Redis ou ETag não mostrou efeito distinguível do ruído, então **nenhuma
+otimização foi aplicada**. A 1× a CPU por requisição ficou ~11 % maior na mediana (faixas sobrepostas), compatível com o custo dos controles novos.
+Isso não prova ausência de regressão: para decidir é preciso hardware dedicado.
+
 ## Proteção contra requisições abusivas (antes × depois)
 
 Mesma requisição, `GET /api/v1/imoveis/bbox?minLon=-180&minLat=-90&maxLon=180&maxLat=90&limit=500`:

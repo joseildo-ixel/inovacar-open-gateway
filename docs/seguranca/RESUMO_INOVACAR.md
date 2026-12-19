@@ -1,18 +1,18 @@
 # Resumo para a inscrição InovaCAR — Desafio 3
 
 Edital nº 299/2026 (ENAP/MGI). Projeto: **InovaCAR Open Gateway** ("Ampliando o acesso aos dados do CAR").
-Todos os números abaixo foram medidos nesta auditoria; fontes entre parênteses. Limitações são declaradas.
+Todos os números abaixo foram medidos nesta auditoria (testes e cobertura na 2ª rodada; latências e varredura da imagem anterior na 1ª, salvo indicação); fontes entre parênteses. Limitações são declaradas.
 
 ## 1. Antes × depois em números
 
 | Indicador | Antes (`33e1e69`) | Depois | Fonte |
 |---|---|---|---|
 | Achados Altos | 5 | 0 abertos (4 corrigidos; 1 com credencial antiga revogada no ambiente local; reaproveitamento fora dele não verificado) | `AUDITORIA.md` |
-| Achados Médios | 11 | 9 corrigidos, 1 parcial, 1 aberto | `AUDITORIA.md` |
-| Achados Baixos | 7 | 4 corrigidos, 1 parcial, 1 aceito, 1 aberto | `AUDITORIA.md` |
+| Achados Médios | 11 | 10 corrigidos, 1 implementado e validado, pendente de ativação nos ambientes (S-13) | `AUDITORIA.md` |
+| Achados Baixos | 7 | 5 corrigidos, 1 parcial, 1 aceito | `AUDITORIA.md` |
 | Vulnerabilidades na imagem Docker (trivy) | 40 (25 altas, 12 médias, 3 baixas) | **0** | trivy image |
-| Testes unitários / e2e reais | 54 / 11 | **179 / 49** | jest |
-| Cobertura de linhas / branches | 94,9 % / 78,9 % | 95,3 % / 80,6 % | `npm test --coverage` |
+| Testes unitários / e2e reais | 54 / 11 | **193 / 49** | jest |
+| Cobertura de linhas / branches | 94,9 % / 78,9 % | 94,6 % / 78,9 % | `npm test --coverage` |
 | Sobreposição espacial, latência mediana (k6, ~100 req/s) | 48–56 ms | **12,5–14,4 ms** (~4× mais rápida) | `carga/RESULTADOS.md` |
 | Plano de execução da sobreposição (1.919 imóveis) | Seq Scan, 760 ms | Index Scan GiST, 116 ms, mesmo resultado | `EXPLAIN ANALYZE` |
 | Bbox do planeta (requisição abusiva) | 200 com 489.691 bytes, consulta ao banco | **400 com 161 bytes**, sem consulta ao banco | sonda `curl` |
@@ -43,6 +43,8 @@ Critérios: **Ader** = Aderência ao desafio (peso 2), **Mat** = Maturidade (pes
 | `SECURITY.md`, modelo de ameaças STRIDE com diagrama, testes de segurança contra a aplicação real, teste de carga reprodutível | maturidade de desenvolvimento | Mat |
 | Pilha 100 % open source (PostgreSQL/PostGIS, Redis, Node, k6) sem serviço pago; cotas por perfil dão base para modelo de sustentação | "viabilidade financeira" | Fin |
 
+**Atenção:** as correções descritas aqui estão na branch `security/auditoria-inovacar` e **não** na demonstração pública até o merge e a implantação.
+
 ## 3. Frases curtas e verificáveis para o formulário e o vídeo
 
 Cada frase tem comprovação no repositório. **Use a de CI somente depois de ver o pipeline verde no GitHub.**
@@ -54,18 +56,18 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 5. "O limite de requisições responde 429 com Retry-After e é compartilhado entre réplicas pelo Redis; com a configuração padrão, forjar X-Forwarded-For não burla a cota."
 6. "Para percorrer a base, a API oferece paginação por cursor, sem OFFSET nem contagem total, e recusa consultas de área ou deslocamento abusivos."
 7. "Nenhum dado pessoal é exposto: o esquema não tem titularidade, CPF/CNPJ nem contato, e um teste automatizado barra esses campos nas respostas."
-8. "179 testes unitários e 49 testes de integração reais (PostGIS e Redis) cobrem injeção, limites, perfis, cabeçalhos de segurança e rate limit; o CI roda gitleaks, semgrep, trivy e npm audit em todo PR."
+8. "193 testes unitários e 49 testes de integração reais (PostGIS e Redis) cobrem injeção, limites, perfis, cabeçalhos de segurança e rate limit; o CI roda gitleaks, semgrep, trivy e npm audit em todo PR."
 
 ## 4. Riscos que ainda restam e próximo passo
 
 | Risco | Situação | Próximo passo |
 |---|---|---|
 | Credencial antiga de banco no histórico do git e nas branches remotas (S-01) | Mitigado no código. **Revogado em 2026-12-19** no ambiente local; reaproveitamento fora dele não foi verificado | Conferir outros ambientes onde a senha possa ter sido usada; considerar rotação periódica |
-| Sob saturação (4× a taxa), as caudas de latência e as iterações descartadas foram piores na versão nova, em duas repetições, em ambiente ruidoso | Possível perda de folga de CPU por requisição | Medir em hardware dedicado com mais réplicas; perfilar CPU; amostrar a auditoria de consultas por código se for o custo dominante |
+| Capacidade sob saturação (4× a taxa): a piora de P99 vista na 1ª rodada não se reproduziu na 2ª, mas o ambiente é ruidoso demais para afirmar igualdade | Inconclusivo; nenhuma regressão demonstrada | Medir em hardware dedicado, com gerador de carga separado |
 | Escala nacional não testada: só 1.919 imóveis de um município; um nó | Não comprovado | Carregar um estado inteiro, repetir `EXPLAIN` e k6; particionar/índices por UF |
-| Dicionário e seed dependem do GPKG em memória no boot (S-11) | Aberto | Persistir o dicionário em tabela e ingestão fora do boot |
-| Usuário do banco com escrita na API (S-13, parte do papel somente-leitura) | Aberto | Papel `app_ro` para a API e papel separado para migração/seed |
-| CSP com `unsafe-inline` e Leaflet via CDN (S-17) | Aberto | Mover scripts/estilos para arquivos e servir o Leaflet localmente |
+| Usuário somente leitura (S-13) pronto, mas não ativado no banco local real nem no Render | Pendente de operação | Aplicar migrations, rodar `seed` e `db:app-user`, definir `APP_DB_*` |
+| A ingestão ainda carrega o GeoPackage inteiro em memória (só quando há o que importar) | Residual de S-11 | Ingestão em streaming antes de carregar um estado inteiro |
+| A demonstração pública no Render não tem as correções desta branch | Não implantado | Revisar, fazer merge e implantar; conferir a credencial usada lá |
 | Reidentificação indireta via cruzamento com o SICAR (R1) | Residual inerente | Avaliar com o SICAR a granularidade das geometrias; manter cotas e limites |
 | Uso do "parecer indicativo" como decisão automática de crédito (R4) | Residual | Reforçar avisos; contrato de uso para instituições financeiras |
 | DDoS volumétrico, TLS e WAF dependem da borda | Fora do repositório | Proxy reverso/CDN com WAF; `TRUST_PROXY` conforme os saltos |

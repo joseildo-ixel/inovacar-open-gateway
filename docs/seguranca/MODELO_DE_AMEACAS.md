@@ -64,15 +64,16 @@ Fronteiras: (1) Internet → borda/API; (2) API → dados (rede interna, portas 
 |---|---|---|---|---|
 | **S**poofing | Cliente forja `X-Forwarded-For` para fingir ser outro IP e escapar da cota | `TRUST_PROXY` desligado por padrão; só confia em proxies configurados | S-02 | Baixo, se o operador configurar o número correto de saltos |
 | Spoofing | Uso de chave de outro consumidor | Chaves de 256 bits, só o hash no banco, expiração e revogação, limite de falhas por IP | S-05 | Chave vazada vale até ser revogada (≤ 60 s por instância) |
-| **T**ampering | Injeção de SQL/filtros para alterar ou ler dados | Consultas parametrizadas, DTOs com whitelist e enums, validação de código do imóvel; API somente leitura | I-02, S-07 | Médio: o usuário do banco ainda tem escrita (S-13) |
+| **T**ampering | Injeção de SQL/filtros para alterar ou ler dados | Consultas parametrizadas, DTOs com whitelist e enums, validação de código do imóvel; API somente leitura; usuário de banco só com `SELECT` (opcional, `npm run db:app-user`) | I-02, S-07, S-13 | Baixo onde o usuário somente leitura for adotado; onde não for, a API ainda usa o dono do banco |
 | Tampering | Adulteração da imagem/cadeia de suprimentos | Imagens por digest, trivy/semgrep/gitleaks no PR, actions por SHA | S-12, S-14 | Dependências novas exigem revisão |
 | **R**epudiation | Consumidor nega ter consultado/exportado | Auditoria estruturada de exportações e consultas por código, com perfil e id da chave e IP em HMAC | S-15, S-16 | Pseudonimização, não anonimização; retenção depende do coletor de logs |
 | **I**nformation disclosure | Vazamento de dados pessoais pela API | Dados pessoais ausentes do esquema; teste de minimização; erros sem stack/SQL | I-04 | Reidentificação indireta via SICAR (ver LGPD.md) |
 | Information disclosure | Credencial no histórico do git | `.gitignore` endurecido, gitleaks no CI | S-01 | Credencial antiga permanece no histórico. **Revogada em 2026-12-19** no ambiente local; reaproveitamento fora dele não foi verificado |
 | **D**enial of service | Bbox/OFFSET gigante, sobreposições em lote, chaves de cache infinitas | Teto de área e de OFFSET, cursor, `statement_timeout`, índice GiST, chaves de cache de tamanho fixo, Redis com `maxmemory`, cotas por perfil compartilhadas, 429 com Retry-After | S-03, S-04, S-06–S-08 | Alto volume distribuído (DDoS) exige CDN/WAF na borda |
+| Tampering | Script injetado no portal (XSS) ou CDN comprometido | CSP sem `unsafe-inline`, Leaflet servido localmente e conferido por hash | S-17 | A página do Swagger ainda aceita estilos inline; mapas base vêm de terceiros (só imagens) |
 | DoS | Reaproveitamento de respostas idênticas | `Cache-Control` público, ETag estável, cache Redis | S-09 | Depende de CDN/proxy para cache compartilhado |
 | **E**levation of privilege | Anônimo se passando por perfil superior | Perfil vem sempre do banco (nunca do cliente); chave inválida resulta em 401, nunca em acesso anônimo | S-05 | Não há rotas administrativas hoje |
-| Elevation | Container comprometido vira acesso ao host | Usuário `node`, imagem sem npm, portas internas em loopback | S-12 | Papel de banco somente-leitura pendente (S-13) |
+| Elevation | Container comprometido vira acesso ao host | Usuário `node`, imagem sem npm, portas internas em loopback | S-12, S-13 | O usuário somente leitura precisa ser criado e configurado em cada ambiente |
 
 ## Ameaças fora de escopo / premissas
 

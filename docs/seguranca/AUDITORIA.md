@@ -24,18 +24,18 @@ Severidade com justificativa estilo CVSS 3.1 (AV=vetor, AC=complexidade, PR=priv
 | S-08 | Throttler em memória, por instância | Média (D:M) | `src/app.module.ts:19` | `ThrottlerModule.forRoot` sem storage compartilhado | Com N réplicas a cota real é N× maior | Storage Redis para o throttler | Esc | Corrigido (196f8c9) |
 | S-09 | Sem cabeçalhos de cache HTTP | Média (D:L) | `src/imoveis.controller.ts:80-108` | Respostas sem `Cache-Control`/`Last-Modified`; só ETag fraco padrão do Express | CDN/proxy e clientes não reaproveitam; carga e banda desnecessárias, ao contrário do briefing | `Cache-Control: public, max-age`, `stale-while-revalidate`, revalidação por ETag | Esc, Ader | Corrigido (b0caadb) |
 | S-10 | `busca` e `municipio` sem índice utilizável | Média (D:L hoje, M em escala) | `src/imoveis.service.ts:701-703, 729-733` | `LIKE '%…%'` com `%`/`_` do usuário não escapados; `LOWER(municipio)` ignora o btree; sem limite de tamanho | Varredura sequencial a cada busca | Escapar curingas, limite de tamanho, prefixo (`LIKE 'x%'`) e índice funcional/`pg_trgm` | Esc | Corrigido (ddfb1f5, 73102e6) |
-| S-11 | Seed no boot lê o GPKG inteiro em memória | Média (D:M em escala) | `src/imoveis.service.ts:57-60, 80-142` | `readFileSync` + `sql.js` carregam o arquivo todo; `AUTO_SEED_ON_BOOT` ligado por padrão | Com um estado inteiro, o boot estoura memória e todas as réplicas reimportam | Seed desligado por padrão em produção, usar o comando `npm run seed` | Esc, Mat | **Aberto**: o dicionário de dados é lido do GPKG no boot; desligar o seed quebraria `/dicionario`. Próximo passo: persistir o dicionário em tabela |
+| S-11 | Seed no boot lê o GPKG inteiro em memória | Média (D:M em escala) | `src/imoveis.service.ts:57-60, 80-142` | `readFileSync` + `sql.js` carregam o arquivo todo; `AUTO_SEED_ON_BOOT` ligado por padrão | Com um estado inteiro, o boot estoura memória e todas as réplicas reimportam | Seed desligado por padrão em produção, usar o comando `npm run seed` | Esc, Mat | **Corrigido** (2ª rodada): dicionário persistido em `dicionario_dados` (migration 004); o GeoPackage só é lido quando há o que importar. Residual: a ingestão em si ainda carrega o arquivo em memória |
 | S-12 | Imagem Docker com vulnerabilidades HIGH e sem controles de base | Média | `Dockerfile:1,16` | trivy image: 25 HIGH, 12 MEDIUM. `busybox`/`ssl_client` (CVE-2026-124747, corrigido em `-r12`) e `tar` 7.5.22 do npm embutido na imagem base (não é o `tar` do app, alcance em runtime improvável). Base `node:24-alpine` sem digest; sem `HEALTHCHECK` (DS-0026) | Cadeia de suprimentos | Fixar por digest, `apk upgrade`, `HEALTHCHECK`, remover npm da imagem final | Mat | Corrigido (607e5d5): trivy image 25 HIGH/12 MEDIUM/3 LOW → 0 |
-| S-13 | Banco usa superusuário; Redis sem senha | Média | `docker-compose.yml:6-9, 21-28, 43-44` | App conecta com `POSTGRES_USER` (dono do esquema e do cluster); Redis sem `requirepass` | Qualquer injeção ou RCE vira controle total do banco | Papel `app_ro` só com `SELECT` para a API; senha no Redis | Mat | **Parcial**: Redis com senha e memória limitada (607e5d5). Papel de banco somente-leitura segue aberto (conflita com seed no boot) |
+| S-13 | Banco usa superusuário; Redis sem senha | Média | `docker-compose.yml:6-9, 21-28, 43-44` | App conecta com `POSTGRES_USER` (dono do esquema e do cluster); Redis sem `requirepass` | Qualquer injeção ou RCE vira controle total do banco | Papel `app_ro` só com `SELECT` para a API; senha no Redis | Mat | **Implementado e validado em ambiente isolado** (2ª rodada): `npm run db:app-user` cria usuário só com `SELECT`; o Compose o usa se `APP_DB_USER` estiver definido. **Não ativado** no banco local real nem no Render. Redis com senha (607e5d5) |
 | S-14 | CI sem SAST, segredos e imagem; permissões e actions soltas | Média | `.github/workflows/ci.yml` | Sem `permissions:`, actions por tag (`@v4`), sem semgrep, gitleaks, trivy; `npm audit` cobre só `--omit=dev` | PRs com segredo ou vulnerabilidade passam | Jobs de semgrep, gitleaks, trivy; `permissions: contents: read`; fixar por SHA | Mat | Corrigido (7bc065e) |
 | S-15 | Sal de auditoria padrão conhecido fora de produção | Média-Baixa (C:L) | `src/imoveis.controller.ts:235-237` | `'inovacar-piloto-audit-salt'` hardcoded quando `NODE_ENV!=='production'`; IPv4 é pequeno demais para HMAC com sal público | Logs de dev/homologação reversíveis para IP | Exigir `AUDIT_IP_SALT` em qualquer ambiente real | Mat | Corrigido (f929519) |
 | S-16 | Auditoria só nas exportações; retenção só em texto | Média-Baixa | `src/imoveis.controller.ts:256-262`; `src/imoveis.dto.ts:280` | `EXPORT_AUDIT` existe; consultas por código (`compliance`, `sobreposicoes`) não geram trilha; "30 dias" depende do coletor externo | LGPD: trilha incompleta, retenção não comprovada | Log estruturado de todas as consultas por código (com IP em HMAC), política documentada | Mat, Ader | Corrigido (f929519); retenção continua dependendo do coletor de logs |
-| S-17 | CSP com `unsafe-inline` e dependência de CDN | Baixa | `src/main.ts:19-20` | `scriptSrc/styleSrc 'unsafe-inline'`, unpkg (com SRI em `public/index.html:7-8`) | Enfraquece defesa em profundidade contra XSS | Mover scripts/estilos inline para arquivos, servir Leaflet localmente, remover `unsafe-inline` | Mat | **Aberto** (exige refatorar o front-end) |
+| S-17 | CSP com `unsafe-inline` e dependência de CDN | Baixa | `src/main.ts:19-20` | `scriptSrc/styleSrc 'unsafe-inline'`, unpkg (com SRI em `public/index.html:7-8`) | Enfraquece defesa em profundidade contra XSS | Mover scripts/estilos inline para arquivos, servir Leaflet localmente, remover `unsafe-inline` | Mat | **Corrigido** (2ª rodada): portal sem `unsafe-inline` e sem CDN, Leaflet 1.9.4 local com hash conferido. Exceção: a página do Swagger aceita estilo inline |
 | S-18 | Swagger e `/health` públicos em produção | Baixa | `src/main.ts:52-53`; `src/imoveis.controller.ts:37-42` | `/api/docs` sempre ligado; `/health` expõe estado de banco/Redis e `cacheStats`, e responde 200 mesmo `degraded` | Reconhecimento; sondas de orquestração não detectam degradação | Swagger por flag; health simples público e detalhado restrito; 503 quando degradado | Mat | **Aceito**: Swagger público é requisito de transparência; `/health` agora é `no-store` (b0caadb); 503 em degradado alteraria o contrato |
 | S-19 | Pacote `@nestjs/observe` com licença não-OSI e sem uso | Baixa | `package.json:23` | trivy: licença "SEE LICENSE IN LICENSE" (desconhecida); não há `ObserveModule` em `src/app.module.ts` | Conflita com o requisito de código aberto/sem lock-in | Remover a dependência ou validar a licença (**remover exige seu ok**) | Ader | Corrigido (6df5fdf) |
 | S-20 | Exemplo com TLS desativado | Baixa | `.env.example:8` | `DB_SSL_REJECT_UNAUTHORIZED=false` | Cópia direta cria conexão sem verificação de certificado | Padrão `true` e comentário | Mat | Corrigido (9abe6ab) |
 | S-21 | Lógica do cabeçalho `X-Truncated` | Baixa | `src/imoveis.controller.ts:263` | `total >= 500` marca como truncado um resultado de exatamente 500 itens | Informação enganosa a clientes | Comparar com `totalCount` | Ader | Corrigido (9abe6ab) |
-| S-22 | Cobertura de branches abaixo do ideal; sem testes de segurança | Baixa | `package.json:60-65` | 78,9 % branches; nenhum teste de limites, autorização, rate limit ou headers | Regressões de segurança passam | Fase 4 | Mat | Parcial: 54 → 179 testes unitários + 49 e2e reais; branches 78,9 % → 80,6 % |
+| S-22 | Cobertura de branches abaixo do ideal; sem testes de segurança | Baixa | `package.json:60-65` | 78,9 % branches; nenhum teste de limites, autorização, rate limit ou headers | Regressões de segurança passam | Fase 4 | Mat | Parcial: 54 → 193 testes unitários + 49 e2e reais; branches 78,9 % → 78,9 % (era 80,6 % na 1ª rodada; a meta de elevar a cobertura de branches não foi atingida) |
 | S-23 | Shutdown sem hooks; arquivos residuais | Baixa | `src/main.ts`; `projeto-completo.txt`, `repo-main-limpo/` | Sem `enableShutdownHooks`; arquivo vazio versionado; pasta vazia local | Higiene | Habilitar hooks; remover arquivo (**exige seu ok**) | Mat | Corrigido (6df5fdf, f416d3a) |
 | I-01 | Sem upload, SSRF, desserialização, template, LDAP ou comando de sistema | Info | `src/` | Semgrep 0 achados; ingestão só lê arquivos do repositório | Não aplicável | Manter | Mat | Verificado |
 | I-02 | SQL parametrizado | Info | `src/imoveis.service.ts:219-231` | Valores via parâmetros; a única interpolação (`geometryExpression`) deriva de SRID restrito a 4326/4674 | Sem injeção encontrada | Manter | Mat | Verificado |
@@ -72,6 +72,32 @@ Observação: o trivy ainda lista alertas de *misconfiguration* para a imagem (D
 Eles vêm do histórico de camadas da imagem base `node`; o config efetivo da imagem tem `User=node` e `Healthcheck`
 (conferido com `docker inspect`), e o Dockerfile em si passa no `trivy fs`.
 
+## 3.2 Segunda rodada (2026-12-19)
+
+Tudo abaixo foi executado em containers descartáveis, sobre um banco vazio (e2e) ou uma cópia dos dados reais.
+O conteúdo de `imoveis_car` no banco real não foi alterado (1.919 linhas, mesma soma de verificação antes e depois no clone).
+
+| Verificação | Resultado |
+|---|---|
+| `npm run lint`, `npm run build` | sem erros |
+| Testes unitários | 193 passando (24 suítes); cobertura 94,6 % linhas / 78,9 % branches |
+| E2E com PostGIS e Redis reais | 49/49 em três execuções seguidas em banco recriado |
+| Compatibilidade de respostas com o commit original `33e1e69` | 16/16 requisições: status, tipo e campos antigos iguais (amostra das rotas, sem cabeçalhos nem chave de API) |
+| Usuário somente leitura | `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `DROP` e `CREATE TABLE` negados mesmo desligando `default_transaction_read_only`; API sobe sem erros nem avisos |
+| Portal e Swagger no Edge headless | nenhuma violação de CSP; mapa, polígonos, popup, tabela e paginação funcionando |
+| gitleaks (histórico, 58 commits) | nenhum achado novo (os 2 de S-01 seguem em `.gitleaksignore`) |
+| semgrep (`--severity ERROR`), trivy fs (HIGH/CRITICAL) | 0 |
+| trivy image da versão final (HIGH/CRITICAL, `--ignore-unfixed`) | 0 |
+| `npm audit` | produção: 0; completo: 24 (2 altas, 0 críticas), só em devDependencies |
+| Valores do `.env` local em arquivos versionados ou no histórico | nenhum |
+| Teste de carga | ver `carga/RESULTADOS.md`, 2ª rodada: regressão de P99 não reproduzida |
+
+Problemas encontrados e corrigidos nesta rodada, nos testes e no CI:
+
+- o job de e2e do CI não carregava dados (`AUTO_SEED_ON_BOOT=false` em banco vazio) e falharia na primeira execução;
+- as suítes e2e rodavam em paralelo no mesmo banco (contagens instáveis): agora rodam em série;
+- o teste dos índices de S-10 usava termos que casam com todas as linhas.
+
 ## 4. Não verificado
 
 - **Teste de carga:** executado via Docker (k6). Limitações em `docs/seguranca/carga/RESULTADOS.md` (um nó, Docker Desktop, dados de um município; caudas a 4× inconclusivas).
@@ -83,4 +109,6 @@ Eles vêm do histórico de camadas da imagem base `node`; o config efetivo da im
 - **CORS em produção e proxy reverso real:** dependem do deploy.
 - **Branches remotas já publicadas:** a credencial de S-01 continua nelas. Foi revogada no ambiente local em 2026-12-19; não verificamos se foi reaproveitada em outros ambientes.
 - **Pipeline do GitHub Actions:** o workflow novo foi validado (YAML) e seus comandos de segurança foram executados localmente com os mesmos digests, mas **ainda não rodou no GitHub**.
-- **Papel de banco somente-leitura (S-13) e persistência do dicionário (S-11):** não implementados.
+- **S-13 em ambientes reais:** o usuário somente leitura não foi criado no banco local real nem no Neon/Render.
+- **Banco local real:** não tem `schema_migrations` nem `api_keys` (foi criado por `synchronize`); chaves de API não funcionam nele até aplicar as migrations (testado só no clone).
+- **Produção (Render/Neon):** nada foi alterado nem verificado; a demonstração pública continua com a versão implantada, e o reaproveitamento da credencial de S-01 lá não foi conferido.
