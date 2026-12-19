@@ -11,7 +11,7 @@ Todos os números abaixo foram medidos nesta auditoria (testes e cobertura na 2�
 | Achados Médios | 11 | 11 corrigidos (S-13 ativado no ambiente local; pendente na demonstração pública) | `AUDITORIA.md` |
 | Achados Baixos | 7 | 5 corrigidos, 1 parcial, 1 aceito | `AUDITORIA.md` |
 | Vulnerabilidades na imagem Docker (trivy) | 40 (25 altas, 12 médias, 3 baixas) | **0** | trivy image |
-| Testes unitários / e2e reais | 54 / 11 | **196 / 49** | jest |
+| Testes unitários / e2e reais | 54 / 11 | **197 / 49** | jest |
 | Cobertura de linhas / branches | 94,9 % / 78,9 % | 94,7 % / 79,1 % | `npm test --coverage` |
 | Sobreposição espacial, latência mediana (k6, ~100 req/s) | 48–56 ms | **12,5–14,4 ms** (~4× mais rápida) | `carga/RESULTADOS.md` |
 | Plano de execução da sobreposição (1.919 imóveis) | Seq Scan, 760 ms | Index Scan GiST, 116 ms, mesmo resultado | `EXPLAIN ANALYZE` |
@@ -56,7 +56,7 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 5. "O limite de requisições responde 429 com Retry-After e é compartilhado entre réplicas pelo Redis; com a configuração padrão, forjar X-Forwarded-For não burla a cota."
 6. "Para percorrer a base, a API oferece paginação por cursor, sem OFFSET nem contagem total, e recusa consultas de área ou deslocamento abusivos."
 7. "Nenhum dado pessoal é exposto: o esquema não tem titularidade, CPF/CNPJ nem contato, e um teste automatizado barra esses campos nas respostas."
-8. "196 testes unitários e 49 testes de integração reais (PostGIS e Redis) cobrem injeção, limites, perfis, cabeçalhos de segurança e rate limit; o CI roda gitleaks, semgrep, trivy e npm audit em todo PR."
+8. "197 testes unitários e 49 testes de integração reais (PostGIS e Redis) cobrem injeção, limites, perfis, cabeçalhos de segurança e rate limit; o CI roda gitleaks, semgrep, trivy e npm audit em todo PR."
 
 ## 4. Riscos que ainda restam e próximo passo
 
@@ -74,4 +74,4 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 | Retenção de logs de 30 dias é política, não aplicada pela aplicação | Pendente de operação | Definir o coletor de logs e a retenção efetiva |
 | Pipeline novo ainda não executou no GitHub | Validado localmente com os mesmos comandos | Abrir o PR e confirmar o verde |
 | Aderência a OGC API – Features | Não implementada; filtros (`bbox`, `limit`, `cursor`) e GeoJSON já seguem o mesmo modelo | Expor `/collections/imoveis/items` mapeando `bbox`, `limit` e `cursor` |
-| Duas vulnerabilidades altas em devDependencies (`tmp`, `undici` via `@nestjs/mau`) | Só desenvolvimento; correção por `overrides` testada em cópia, não aplicada (`AUDITORIA.md` §3.4) | Aprovar e aplicar |
+| 18 moderadas e 1 baixa em dependências de desenvolvimento (Jest e Nest CLI); 0 em produção | Altas removidas; moderadas sem correção compatível (`AUDITORIA.md` §3.4) | Acompanhar novas versões do Jest |

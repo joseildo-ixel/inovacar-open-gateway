@@ -117,22 +117,54 @@ Feita somente no ambiente local, depois de ensaiada em um clone restaurado do ba
 Defeito encontrado no ensaio e corrigido: com usuário somente leitura e o dicionário ainda não gravado, a API encerrava no boot.
 Agora registra um aviso, serve o dicionário lido do GeoPackage e segue no ar.
 
-## 3.4 Vulnerabilidades altas em dependências de desenvolvimento (proposta, não aplicada)
+## 3.4 Dependências de desenvolvimento (2026-12-19)
 
-As duas vêm de `@nestjs/mau@0.2.9` (CLI de implantação, fora da imagem de produção): `undici@6.20.1` e, via
-`inquirer` → `external-editor`, `tmp@0.0.33`. `npm audit fix --force` faria *downgrade* para `mau@0.0.6`; não recomendado.
-Alternativa testada em uma cópia do projeto, em `package.json`:
+**Altas: resolvidas.** `@nestjs/mau` só era usado pelo script `npm run deploy` (não aparece em Dockerfile, CI, testes nem no código, e a
+implantação descrita no README não o utiliza). Dependência e script removidos: 42 pacotes a menos, nenhuma versão adicionada ou alterada.
+Não foi possível conferir o comando de build configurado no painel do Render.
 
-```json
-"overrides": {
-  "@nestjs/mau": { "undici": "^6.29.2" },
-  "external-editor": { "tmp": "^0.2.7" }
-}
-```
+Validado em clone limpo com `npm ci`: lint e build sem erros, 197 unitários, 49 e2e em banco descartável e `docker build`.
 
-Na cópia: `npm audit` passou de 24 (2 altas) para 19 (0 altas); lint e build sem erros; 195 de 196 testes passaram
-(o restante exige um repositório git, que a cópia não tem); `mau --help` e a carga do `external-editor` funcionam.
-**Não testado:** uma implantação real com `mau`. Se o projeto não usa `npm run deploy`, remover `@nestjs/mau` é a opção mais simples.
+| `npm audit` | Antes | Depois |
+|---|---|---|
+| completo | 24 (2 altas, 19 moderadas, 3 baixas) | 19 (0 altas, 18 moderadas, 1 baixa) |
+| `--omit=dev` | 0 | 0 |
+
+As 19 restantes vêm de avisos em dois pacotes; as demais entradas são dependentes deles.
+
+| Origem | Instalado / exigido por | Aviso | Correção compatível |
+|---|---|---|---|
+| `minimatch` | 11.0.9, fixado pelo `@nestjs/cli` 12.0.15 | GHSA-3924-r96c-gp9w (baixa) e os dois moderados abaixo | **Sim, testada em clone e não aplicada:** `overrides: {"@nestjs/cli": {"minimatch": "^11.0.10"}}`; audit cai para 18 (0 baixas), lint e build ok |
+| `minimatch` | 10.2.6 e 9.0.9, via `glob` e `test-exclude` (Jest) | GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 (moderadas) | Não: o aviso só exclui 11.0.8 em diante, outra versão principal |
+| `glob` | 13.0.7 (Jest 30.5.2) e 10.5.0 (`test-exclude` 7) | GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g (moderadas) | Não: exigiria 14.0.6 ou mais, fora das faixas que o Jest aceita |
+
+`npm audit` indica `fix=true`, mas `npm audit fix` sem `--force` só atualizou `babel-plugin-istanbul` (8.0.0 → 8.0.2) e não reduziu a contagem.
+Jest, `ts-jest` e `@nestjs/cli` já estavam nas versões mais recentes. São ferramentas de teste e build, fora da imagem de produção.
+
+## 3.5 Publicação da API no Docker
+
+O Compose passa a publicar a API em `127.0.0.1:3000` (antes: todas as interfaces). `API_BIND_ADDRESS` permite expor em uma demonstração
+autorizada. Verificado: healthcheck responde em loopback e a conexão pelos IPs de rede da máquina é recusada.
+
+## 3.6 Índices redundantes (documentados, não removidos)
+
+O banco local tinha índices criados por `synchronize` (o `@Index()` da entidade não define nome). A migration 001 criou outros, com
+nomes fixos, sobre as mesmas colunas:
+
+| Coluna | Criado por `synchronize` | Criado pela migration 001 |
+|---|---|---|
+| `cod_estado` | `IDX_c98994c1b28e36417fecead54d` (40 kB) | `idx_imoveis_car_cod_estado` (32 kB) |
+| `des_condicao` | `IDX_c00e10a8bc06ff1574530e6c68` (48 kB) | `idx_imoveis_car_des_condicao` (32 kB) |
+| `ind_status` | `IDX_261b8b2d026ac301844fd48438` (40 kB) | `idx_imoveis_car_ind_status` (32 kB) |
+| `modulos_fiscais` | `IDX_bc7e0ae653704fa4900755c884` (88 kB) | `idx_imoveis_car_modulos_fiscais` (64 kB) |
+| `municipio` | `IDX_8382e1c782843169bd47c1482c` (40 kB) | `idx_imoveis_car_municipio` (32 kB) |
+
+- **Espaço:** um conjunto é dispensável: 192 kB (os da migration) ou 256 kB (os outros), de 1.496 kB de índices para 1.064 kB de tabela.
+- **Escrita:** cada `INSERT` ou `UPDATE` mantém os dois de cada par. Afeta a importação; a API não escreve. O custo **não foi medido**.
+- **Leitura:** sem benefício adicional. As contagens de uso (`idx_scan`) são baixas demais para concluir qual é preferido.
+- **Onde ocorre:** bancos que já existiam antes das migrations. Um banco criado só pelas migrations não tem os pares.
+- **Recomendação (futura):** dar aos `@Index` da entidade os nomes da migration e então remover os `IDX_<hash>`. Sem o primeiro passo,
+  um ambiente com `DB_SYNCHRONIZE=true` os recriaria.
 
 ## 4. Não verificado
 
