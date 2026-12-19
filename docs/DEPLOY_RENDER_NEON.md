@@ -133,10 +133,29 @@ curl -s -D - -o /dev/null -H 'X-Forwarded-For: 5.6.7.8' $URL | grep -i x-ratelim
 
 Ensaiado localmente com um salto. Nunca use `TRUST_PROXY=true` (a API recusa).
 
-**Atenção: o `/health` também conta na cota** (60 por minuto por IP). Se o healthcheck do Render compartilhar o IP visto
-pela API com visitantes, pode receber `429` e a instância será tratada como doente. Depois de implantar, procure falhas de
-healthcheck nos *Events*, principalmente antes de o `TRUST_PROXY` estar correto. Se ocorrerem, isentar o `/health` do limite é
-a correção de código indicada (não feita nesta etapa).
+## 3.1. Monitoramento: qual endpoint usar
+
+**No Render, configure Health Check Path = `/api/v1/health/live`.**
+
+| Endpoint | Para quê | Consulta dependências | Respostas | Cota |
+|---|---|---|---|---|
+| `/api/v1/health/live` | Health check do Render e `HEALTHCHECK` da imagem | não | `200` com o processo no ar | própria |
+| `/api/v1/health/ready` | Validação pós-implantação e monitor externo | PostgreSQL (limite de 2 s) e Redis (0,5 s) | `200` ou `503` | própria |
+| `/api/v1/health` | Portal e diagnóstico (contrato inalterado) | sim | `200`, mesmo degradado | **a do usuário** |
+
+- `ready` responde `503` somente sem o banco. Sem Redis responde `200` com `"redis":"degraded"`: a API atende pelo banco e
+  conta as cotas em memória, por instância.
+- Por que `live` no Render: reiniciar a API não conserta o banco, e o Render
+  [reinicia instâncias que falham no health check](https://render.com/docs/health-checks). Sondar o banco a cada poucos
+  segundos também impediria o Neon de suspender a computação ociosa, consumindo horas do plano (inferência, não medida).
+- A contrapartida: `live` não detecta falta de banco ou de permissão. Depois de cada implantação ou troca de credencial,
+  chame `ready`. Sem conexão com o banco a API nem termina de iniciar.
+- As rotas novas não passam por chave de API nem pelas cotas. O limite próprio é de 600 por minuto por IP, em memória
+  (`429` com `Retry-After`). Resultados de `ready` são reaproveitados por 1 s, e há no máximo uma consulta de saúde pendente.
+- Não aponte o Render para `/api/v1/health`: ele consome a cota de 60 por minuto e poderia receber `429`.
+
+Ensaiado na imagem Docker, com o banco e o Redis descartáveis pausados e parados: `live` seguiu em `200`; `ready` deu `503`
+em cerca de 2 s sem banco, voltou a `200` quando ele retornou e ficou em `200` degradado sem Redis.
 
 ## 4. Implantar
 
@@ -149,7 +168,7 @@ a correção de código indicada (não feita nesta etapa).
    |---|---|---|
    | Build | usa o `Dockerfile` | `npm ci --include=dev && npm run build` |
    | Start | usa o `CMD` | `npm run start:prod` |
-   | Health Check Path | `/api/v1/health` | `/api/v1/health` |
+   | Health Check Path | `/api/v1/health/live` | `/api/v1/health/live` |
 
    O comando de build não pode chamar `npm run deploy` (removido).
 4. **Manual Deploy → Deploy latest commit.** Se a nova instância não ficar saudável, o Render
@@ -173,6 +192,7 @@ a correção de código indicada (não feita nesta etapa).
 
 ## 6. Checklist pós-implantação
 
+- [ ] `/api/v1/health/live` e `/api/v1/health/ready` respondem `200`
 - [ ] `/api/v1/health` com `"status":"ok"`, `database` e `redis` `up` (responde 200 mesmo degradado: leia o corpo)
 - [ ] Logs sem `ERROR`; sem `unsupported startup parameter` e sem `permission denied`
 - [ ] Portal: mapa, polígonos, popup, tabela e paginação; console do navegador sem bloqueio de CSP
@@ -182,6 +202,6 @@ a correção de código indicada (não feita nesta etapa).
 - [ ] Exportações CSV e GeoJSON baixam (com `X-Truncated`)
 - [ ] `TRUST_PROXY` validado (seção 3)
 - [ ] Chave de API de teste funciona e, revogada, responde `401` (revogação leva até 60 s)
-- [ ] Depois de trocar o usuário: repetir healthcheck e uma consulta
+- [ ] Depois de trocar o usuário: chamar `/api/v1/health/ready` e uma consulta
 - [ ] Senha antiga de S-01 não vale no Neon nem no Redis
 - [ ] `neon-deploy.env` apagado

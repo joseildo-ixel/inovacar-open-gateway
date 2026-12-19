@@ -2,6 +2,7 @@ import { ExecutionContext, HttpException, HttpStatus, Inject, Injectable } from 
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { ApiKeysService } from './api-keys';
 import { ApiClient, clientOf } from './api-profiles';
+import { IS_MONITORING } from './monitoring';
 
 type RequestLike = { headers: Record<string, unknown>; ip?: string; apiClient?: ApiClient };
 
@@ -15,6 +16,9 @@ export class ApiKeyThrottlerGuard extends ThrottlerGuard {
   private readonly apiKeys!: ApiKeysService;
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    if (this.reflector.getAllAndOverride<boolean>(IS_MONITORING, [context.getHandler(), context.getClass()])) {
+      return true; // monitoramento: sem consulta ao banco e com limite próprio
+    }
     const { req, res } = this.getRequestResponse(context) as { req: RequestLike; res: Record<string, unknown> };
     const ip = req.ip ?? '0.0.0.0';
     const retryAfter = this.apiKeys.failedAuth.retryAfterSeconds(ip);

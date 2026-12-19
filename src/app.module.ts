@@ -15,6 +15,8 @@ import { ApiKeyThrottlerGuard } from './api-key-throttler.guard';
 import { generalLimit } from './api-profiles';
 import { buildDatabaseOptions } from './database.config';
 import { DatabaseTimeoutFilter } from './db-timeout.filter';
+import { HealthController } from './health.controller';
+import { HealthService } from './health.service';
 
 @Module({
   imports: [
@@ -33,9 +35,10 @@ import { DatabaseTimeoutFilter } from './db-timeout.filter';
     TypeOrmModule.forRoot(buildDatabaseOptions()),
     TypeOrmModule.forFeature([Imovel]),
   ],
-  controllers: [ImoveisController, PortalController],
+  controllers: [ImoveisController, HealthController, PortalController],
   providers: [
     ImoveisService,
+    HealthService,
     RedisCacheService,
     ApiKeysService,
     { provide: APP_GUARD, useClass: ApiKeyThrottlerGuard },
