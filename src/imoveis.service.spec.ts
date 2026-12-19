@@ -126,6 +126,18 @@ describe('ImoveisService spatial data', () => {
       expect(leitura).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['42501', '25006'])('não derruba o boot quando o banco recusa a escrita (%s)', async (code) => {
+      jest.spyOn(service, 'executarSeed').mockRejectedValue(Object.assign(new Error('negado'), { code }));
+
+      await expect(service.onModuleInit()).resolves.toBeUndefined();
+    });
+
+    it('propaga qualquer outra falha do seed', async () => {
+      jest.spyOn(service, 'executarSeed').mockRejectedValue(new Error('arquivo corrompido'));
+
+      await expect(service.onModuleInit()).rejects.toThrow('arquivo corrompido');
+    });
+
     it('serve o dicionário persistido mesmo com o seed automático desligado', async () => {
       repository.manager.query.mockImplementation(banco(false));
       process.env.AUTO_SEED_ON_BOOT = 'false';

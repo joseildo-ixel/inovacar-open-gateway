@@ -62,7 +62,19 @@ export class ImoveisService implements OnModuleInit {
   async onModuleInit() {
     await this.carregarDicionario();
     if (process.env.AUTO_SEED_ON_BOOT !== 'false' && (await this.precisaSeed())) {
+      await this.seedNoBoot();
+    }
+  }
+
+  /** Com usuário somente leitura (S-13) o boot não pode gravar: avisa e segue servindo. */
+  private async seedNoBoot(): Promise<void> {
+    try {
       await this.executarSeed();
+    } catch (error) {
+      // 42501: sem privilégio; 25006: transação somente leitura
+      const code = (error as { code?: string }).code;
+      if (code !== '42501' && code !== '25006') throw error;
+      this.logger.warn('Seed pendente e usuário sem permissão de escrita: execute `npm run seed` com o dono do banco.');
     }
   }
 
