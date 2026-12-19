@@ -55,6 +55,9 @@ export const options = {
     // Metas do protótipo: consultas pontuais p95 < 500 ms e erros < 1 % (429 conta como erro).
     'http_req_failed': ['rate<0.01'],
     'http_req_duration{rota:compliance}': ['p(95)<500'],
+    // Submétricas por rota (exportadas no resumo); limites folgados, só para registrar p50/p95/p99.
+    'http_req_duration{rota:bbox}': ['p(95)<5000'],
+    'http_req_duration{rota:sobreposicoes}': ['p(95)<10000'],
   },
 };
 
