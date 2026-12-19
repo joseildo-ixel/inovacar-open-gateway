@@ -104,7 +104,7 @@ describe('ImoveisController', () => {
       evento: 'EXPORT_AUDIT',
       rota: request.path,
       total: 4,
-      ipHash: createHmac('sha256', process.env.AUDIT_IP_SALT || 'inovacar-piloto-audit-salt')
+      ipHash: createHmac('sha256', process.env.AUDIT_IP_SALT as string)
         .update(request.ip)
         .digest('hex')
         .slice(0, 16),
@@ -127,11 +127,11 @@ describe('ImoveisController', () => {
       'Content-Disposition',
       'attachment; filename="inovacar-export.geojson"',
     );
-    expect(JSON.parse(log.mock.calls[0][0] as string).ipHash).toBe(
-      createHmac('sha256', 'inovacar-piloto-audit-salt')
-        .update('0.0.0.0')
-        .digest('hex')
-        .slice(0, 16),
+    const fallbackHash = JSON.parse(log.mock.calls[0][0] as string).ipHash as string;
+    expect(fallbackHash).toMatch(/^[0-9a-f]{16}$/);
+    // S-15: sem AUDIT_IP_SALT fora de produção o sal é aleatório, nunca o valor público antigo.
+    expect(fallbackHash).not.toBe(
+      createHmac('sha256', 'inovacar-piloto-audit-salt').update('0.0.0.0').digest('hex').slice(0, 16),
     );
 
     service.exportar.mockResolvedValueOnce({ format: 'csv', body, total: 1 });

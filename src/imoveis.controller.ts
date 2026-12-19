@@ -1,7 +1,6 @@
 import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Request } from 'express';
-import { createHmac } from 'crypto';
 import {
   ApiBadRequestResponse,
   ApiInternalServerErrorResponse,
@@ -14,6 +13,7 @@ import {
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { exportLimit } from './api-profiles';
+import { auditEvent } from './audit';
 import { ImoveisService } from './imoveis.service';
 import {
   BboxResponseDto,
@@ -210,7 +210,8 @@ export class ImoveisController {
     example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97',
     description: 'Código do imóvel no SICAR.',
   })
-  sobreposicoes(@Param('codImovel') codImovel: string) {
+  sobreposicoes(@Param('codImovel') codImovel: string, @Req() request?: Request) {
+    auditEvent(this.logger, 'CONSULTA_AUDIT', request, { consulta: 'sobreposicoes', codImovel });
     return this.imoveisService.obterSobreposicoes(codImovel);
   }
 
@@ -234,14 +235,6 @@ export class ImoveisController {
       classificacaoFundiaria: query.classificacaoFundiaria,
       format,
     });
-    const ip = request.ip || '0.0.0.0';
-    const auditSalt = process.env.NODE_ENV !== 'production'
-      ? process.env.AUDIT_IP_SALT || 'inovacar-piloto-audit-salt'
-      : process.env.AUDIT_IP_SALT || '';
-    const ipHash = createHmac('sha256', auditSalt)
-      .update(ip)
-      .digest('hex')
-      .slice(0, 16);
     const filters = {
       cod_imovel: query.codImovel ?? query.cod_imovel,
       busca: query.busca,
@@ -256,13 +249,10 @@ export class ImoveisController {
       classificacaoFundiaria: query.classificacaoFundiaria,
       format,
     };
-    this.logger.log(JSON.stringify({
-      evento: 'EXPORT_AUDIT',
-      rota: request.path,
+    auditEvent(this.logger, 'EXPORT_AUDIT', request, {
       filtros: filters,
       total: exportResult.total ?? 0,
-      ipHash,
-    }));
+    });
     const truncated = exportResult.total >= 500;
     response.setHeader('X-Truncated', String(truncated));
     if (truncated) {
@@ -292,7 +282,8 @@ export class ImoveisController {
     name: 'codImovel',
     example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97',
   })
-  compliance(@Param('codImovel') codImovel: string) {
+  compliance(@Param('codImovel') codImovel: string, @Req() request?: Request) {
+    auditEvent(this.logger, 'CONSULTA_AUDIT', request, { consulta: 'compliance', codImovel });
     return this.imoveisService.verificarComplianceCredito(codImovel);
   }
 }
