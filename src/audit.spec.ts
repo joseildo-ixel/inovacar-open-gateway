@@ -78,8 +78,8 @@ describe('auditoria e pseudonimização de IP (S-15, S-16)', () => {
       const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
       const request = { ip: '198.51.100.7', path: '/api/v1/compliance/PE-1' };
 
-      controller.compliance('PE-1', request as never);
-      controller.sobreposicoes('PE-2', request as never);
+      await controller.compliance('PE-1', request as never);
+      await controller.sobreposicoes('PE-2', request as never);
 
       const eventos = log.mock.calls.map(([texto]) => JSON.parse(texto as string));
       expect(eventos).toEqual([
