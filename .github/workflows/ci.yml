@@ -6,6 +6,14 @@ on:
     branches:
       - main
 
+# Token com o mínimo de privilégio (S-14)
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -33,8 +41,8 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         name: Configurar Node.js 24
         with:
           node-version: '24'
@@ -69,3 +77,32 @@ jobs:
         env:
           AUDIT_IP_SALT: ci-test-salt-not-for-production
       - run: docker build .
+
+  # Varreduras de segurança em todo PR. Falham em achados ALTOS/CRÍTICOS.
+  # Ferramentas executadas por imagem fixada em digest (reprodutível, sem instalar nada).
+  seguranca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # gitleaks precisa de todo o histórico
+
+      - name: Segredos no código e no histórico (gitleaks 8.30.1)
+        run: |
+          docker run --rm -v "$PWD:/repo"             zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f             detect --source /repo --redact --no-banner --exit-code 1 --log-opts="--all"
+
+      - name: SAST (semgrep, severidade ERROR)
+        run: |
+          docker run --rm -v "$PWD:/src"             semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40             semgrep scan --config p/security-audit --config p/typescript --config p/nodejs             --config p/dockerfile --metrics=off --error --severity ERROR             /src/src /src/Dockerfile /src/docker-compose.yml /src/.github /src/public
+
+      - name: Dependências, segredos e configuração (trivy fs, HIGH/CRITICAL)
+        run: |
+          docker run --rm -v "$PWD:/src"             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36             fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1             --skip-dirs node_modules,dist,coverage,.git /src
+
+      - name: Construir imagem da API
+        run: docker build -t inovacar-gateway:ci .
+
+      - name: Vulnerabilidades da imagem (trivy image, HIGH/CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36             image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1             inovacar-gateway:ci
