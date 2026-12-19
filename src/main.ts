@@ -7,12 +7,8 @@ import helmet from 'helmet';
 import { resolveTrustProxy } from './trust-proxy';
 import { stableEtag } from './http-cache';
 
-export async function bootstrap() {
-  if (process.env.NODE_ENV === 'production' && !process.env.AUDIT_IP_SALT?.trim()) {
-    throw new Error('AUDIT_IP_SALT é obrigatório em ambiente de produção');
-  }
-
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+/** Configuração de segurança e transporte compartilhada entre produção e testes. */
+export function configureApp(app: NestExpressApplication): void {
   app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
   app.set('etag', stableEtag);
   app.use(helmet({
@@ -43,6 +39,15 @@ export async function bootstrap() {
     whitelist: true,
     forbidNonWhitelisted: true,
   }));
+}
+
+export async function bootstrap() {
+  if (process.env.NODE_ENV === 'production' && !process.env.AUDIT_IP_SALT?.trim()) {
+    throw new Error('AUDIT_IP_SALT é obrigatório em ambiente de produção');
+  }
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  configureApp(app);
 
   const config = new DocumentBuilder()
     .setTitle('InovaCAR Open Gateway API')
