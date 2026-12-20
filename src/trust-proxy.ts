@@ -42,9 +42,10 @@ export function resolveTrustProxy(raw: string | undefined): boolean | number | s
     }
     return hops;
   }
-  if (!value.split(',').every((entry) => isTrustedRange(entry.trim()))) {
+  const invalid = value.split(',').map((entry) => entry.trim()).find((entry) => !isTrustedRange(entry));
+  if (invalid !== undefined) {
     throw new Error(
-      'TRUST_PROXY inválido: use false, um número de saltos ou uma lista de IPs/sub-redes (ex.: "loopback, 10.0.0.0/8").',
+      `TRUST_PROXY inválido em "${invalid.slice(0, 60)}": use false, um número de saltos ou uma lista de IPs/sub-redes (ex.: "loopback, 10.0.0.0/8").`,
     );
   }
   return value;

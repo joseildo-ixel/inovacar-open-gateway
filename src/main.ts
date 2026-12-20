@@ -2,11 +2,11 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import type { NextFunction, Request, Response } from 'express';
 import { resolveTrustProxy } from './trust-proxy';
-import { resolveCorsOrigin } from './cors';
+import { productionWarnings, resolveCorsOrigin } from './cors';
 import { stableEtag } from './http-cache';
 
 const securityHeaders = (styleSrc: string[]) =>
@@ -61,6 +61,7 @@ export async function bootstrap() {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   configureApp(app);
+  for (const warning of productionWarnings(process.env)) new Logger('Configuracao').warn(warning);
   app.enableShutdownHooks(); // SIGTERM encerra pool do banco, Redis e conexões em andamento
 
   const config = new DocumentBuilder()
