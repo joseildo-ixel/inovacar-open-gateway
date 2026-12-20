@@ -27,7 +27,7 @@ jobs:
       DB_NAME: inovacar_db
     services:
       postgres:
-        image: postgis/postgis:16-3.4-alpine
+        image: postgis/postgis:18-3.6-alpine
         env:
           POSTGRES_USER: inovacar
           POSTGRES_PASSWORD: inovacar_test
