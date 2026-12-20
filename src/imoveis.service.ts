@@ -574,11 +574,6 @@ export class ImoveisService implements OnModuleInit {
 
   async obterSobreposicoes(codImovel: string) {
     const codigo = assertCodImovel(codImovel);
-    const imovel = await this.imovelRepo.findOne({ where: { codImovel: codigo } });
-    if (!imovel) {
-      throw new NotFoundException(`Imóvel CAR ${codigo} não encontrado na base.`);
-    }
-
     const cacheKey = `sobreposicoes:v1:${codigo}`;
     const cached = await this.cache.get<{
       codImovel: string;
@@ -589,6 +584,11 @@ export class ImoveisService implements OnModuleInit {
     }>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE' };
+    }
+
+    const imovel = await this.imovelRepo.findOne({ where: { codImovel: codigo } });
+    if (!imovel) {
+      throw new NotFoundException(`Imóvel CAR ${codigo} não encontrado na base.`);
     }
 
     const sobreposicoes = await this.consultarSobreposicoes(codigo);

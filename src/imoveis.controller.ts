@@ -22,6 +22,7 @@ import {
   CacheControl,
   CacheControlInterceptor,
 } from './http-cache';
+import { DatabaseUnavailableInterceptor } from './db-unavailable.interceptor';
 import { ImoveisService } from './imoveis.service';
 import {
   BboxResponseDto,
@@ -40,7 +41,7 @@ import {
 @ApiSecurity('api-key')
 @ApiUnauthorizedResponse({ description: 'Chave de API enviada em X-API-Key é inválida, expirada ou revogada. Sem o cabeçalho o acesso anônimo é permitido.' })
 @ApiTooManyRequestsResponse({ description: 'Cota por minuto excedida para o perfil. Veja o cabeçalho Retry-After (segundos).' })
-@UseInterceptors(CacheControlInterceptor)
+@UseInterceptors(DatabaseUnavailableInterceptor, CacheControlInterceptor)
 @Controller('api/v1')
 export class ImoveisController {
   private readonly logger = new Logger(ImoveisController.name);
