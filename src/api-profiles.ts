@@ -1,4 +1,5 @@
-import type { ExecutionContext } from '@nestjs/common';
+import { applyDecorators, ExecutionContext, SetMetadata } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 
 /** Perfis de consumo. `anonimo` é usado quando nenhuma chave de API é enviada. */
 export const KEY_PROFILES = ['pesquisador', 'instituicao_financeira', 'administrador'] as const;
@@ -41,3 +42,10 @@ export const generalLimit = (context: ExecutionContext): number =>
   QUOTAS[profileFromContext(context)].geral * quotaMultiplier();
 export const exportLimit = (context: ExecutionContext): number =>
   QUOTAS[profileFromContext(context)].exportacao * quotaMultiplier();
+
+/** Metadado que separa o contador de exportações do contador de consultas. */
+export const QUOTA_BUCKET = 'inovacar:quota-bucket';
+
+/** Rotas de exportação: uma única cota por cliente, somando todos os formatos e caminhos. */
+export const ExportQuota = () =>
+  applyDecorators(SetMetadata(QUOTA_BUCKET, 'exportacao'), Throttle({ default: { limit: exportLimit, ttl: 60000 } }));
