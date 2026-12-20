@@ -61,7 +61,7 @@ export class ImoveisService implements OnModuleInit {
 
   async onModuleInit() {
     await this.carregarDicionario();
-    if (process.env.AUTO_SEED_ON_BOOT !== 'false' && (await this.precisaSeed())) {
+    if (process.env.AUTO_SEED_ON_BOOT?.trim().toLowerCase() !== 'false' && (await this.precisaSeed())) {
       await this.seedNoBoot();
     }
   }
