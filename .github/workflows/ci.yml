@@ -57,6 +57,8 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run lint
+      - name: Tipos da aplicação e dos testes
+        run: npm run typecheck
       - name: Auditoria de segurança de dependências
         run: npm audit --omit=dev --audit-level=high
       - run: npm run build

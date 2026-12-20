@@ -3,8 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
-import type { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
+import { DataSource, DataSourceOptions, Repository } from 'typeorm';
 import { buildDatabaseOptions } from '../src/database.config';
 import { generateApiKey, hashApiKey } from '../src/api-keys';
 import { RedisThrottlerStorage } from '../src/redis-throttler.storage';
@@ -105,7 +104,7 @@ describeRealE2e('PostGIS and Redis integration (real services)', () => {
 
   it('S-06: o PostgreSQL cancela consultas acima do statement_timeout configurado', async () => {
     const dataSource = new DataSource({
-      ...(buildDatabaseOptions({ ...process.env, DB_STATEMENT_TIMEOUT_MS: '300' }) as PostgresConnectionOptions),
+      ...(buildDatabaseOptions({ ...process.env, DB_STATEMENT_TIMEOUT_MS: '300' }) as Extract<DataSourceOptions, { type: 'postgres' }>),
     });
     await dataSource.initialize();
     try {

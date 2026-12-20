@@ -13,6 +13,9 @@ describe('ProxyDiagnostics', () => {
       ...(forwarded ? { 'x-forwarded-for': forwarded } : {}),
       ...(cf ? { 'cf-connecting-ip': cf } : {}),
       'x-api-key': 'inv_segredo',
+      authorization: 'Bearer token-secreto',
+      cookie: 'sessao=cookie-secreto',
+      'user-agent': 'agente-identificavel',
     },
     ip: '10.20.0.5',
     socket: { remoteAddress: '127.0.0.1' },
@@ -38,7 +41,12 @@ describe('ProxyDiagnostics', () => {
     expect(event).toMatchObject({ evento: 'DIAG_PROXY', xffEntradas: 3, saltosAteCfConnectingIp: 3 });
     expect(event.cadeia.map((entry: { rede: string }) => entry.rede)).toEqual(['privada', 'publica', 'publica']);
     expect(event.identidadeUsada).toBe(event.cadeia[0].hash);
-    for (const secret of [...addresses, 'inv_segredo']) expect(line).not.toContain(secret);
+    for (const secret of [...addresses, 'inv_segredo', 'token-secreto', 'cookie-secreto', 'agente-identificavel']) {
+      expect(line).not.toContain(secret);
+    }
+    expect(Object.keys(event).sort()).toEqual([
+      'amostra', 'cadeia', 'cfConnectingIp', 'evento', 'identidadeUsada', 'saltosAteCfConnectingIp', 'socket', 'trustProxy', 'xffEntradas',
+    ]);
   });
 
   it('usa a mesma identidade das cotas para IPv6 (/64) e tolera entradas inválidas', () => {
