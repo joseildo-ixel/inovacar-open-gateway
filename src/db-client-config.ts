@@ -1,4 +1,5 @@
 import type { ClientConfig } from 'pg';
+import { databaseSsl } from './database.config';
 
 /**
  * Conexão dos scripts administrativos (migrations, usuário de leitura e chaves). Recusa
@@ -13,8 +14,12 @@ export function adminClientConfig(
     if (env.DB_HOST) {
       throw new Error('Configuração ambígua: defina DATABASE_URL ou DB_HOST/DB_*, não os dois.');
     }
+    if (/[?&]sslmode=no-verify/i.test(env.DATABASE_URL)) {
+      throw new Error('DATABASE_URL com sslmode=no-verify não é aceito: o certificado do banco precisa ser verificado.');
+    }
     log(`Banco de destino: ${describeUrl(env.DATABASE_URL)}`);
-    return { connectionString: env.DATABASE_URL };
+    // sslmode da URL tem precedência; sem ele, DB_SSL vale também aqui
+    return { connectionString: env.DATABASE_URL, ...(env.DB_SSL ? { ssl: databaseSsl(env) } : {}) };
   }
   const config = {
     host: env.DB_HOST || 'localhost',
@@ -22,9 +27,7 @@ export function adminClientConfig(
     user: env.DB_USER || 'inovacar',
     password: env.DB_PASSWORD,
     database: env.DB_NAME || 'inovacar_db',
-    ssl: env.DB_SSL === 'true'
-      ? { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
-      : false,
+    ssl: databaseSsl(env),
   };
   log(`Banco de destino: ${config.host}:${config.port}/${config.database}`);
   return config;
