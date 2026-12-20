@@ -9,6 +9,28 @@ const positiveInt = (raw: string | undefined, fallback: number): number => {
 /** Tempo máximo de uma consulta no PostgreSQL (ms). Protege o pool contra consultas lentas (S-06). */
 export const DEFAULT_STATEMENT_TIMEOUT_MS = 15_000;
 
+/**
+ * TLS com o banco. Valores não reconhecidos impedem a inicialização (senão "require" ou "1"
+ * desligariam o TLS em silêncio). Em produção o certificado é sempre verificado; para uma
+ * autoridade própria, informe o arquivo em NODE_EXTRA_CA_CERTS.
+ */
+export function databaseSsl(env: NodeJS.ProcessEnv): false | { rejectUnauthorized: boolean } {
+  const flag = (name: string, fallback: boolean): boolean => {
+    const value = env[name]?.trim().toLowerCase();
+    if (!value) return fallback;
+    if (value !== 'true' && value !== 'false') throw new Error(`${name} inválido: use true ou false.`);
+    return value === 'true';
+  };
+  if (!flag('DB_SSL', false)) return false;
+  const rejectUnauthorized = flag('DB_SSL_REJECT_UNAUTHORIZED', true);
+  if (!rejectUnauthorized && env.NODE_ENV === 'production') {
+    throw new Error(
+      'DB_SSL_REJECT_UNAUTHORIZED=false não é permitido em produção. Remova a variável; para autoridade própria, use NODE_EXTRA_CA_CERTS.',
+    );
+  }
+  return { rejectUnauthorized };
+}
+
 export function buildDatabaseOptions(env: NodeJS.ProcessEnv = process.env): TypeOrmModuleOptions {
   const statementTimeout = positiveInt(env.DB_STATEMENT_TIMEOUT_MS, DEFAULT_STATEMENT_TIMEOUT_MS);
   return {
@@ -18,9 +40,7 @@ export function buildDatabaseOptions(env: NodeJS.ProcessEnv = process.env): Type
     username: env.DB_USER || 'inovacar',
     password: env.DB_PASSWORD,
     database: env.DB_NAME || 'inovacar_db',
-    ssl: env.DB_SSL === 'true'
-      ? { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
-      : false,
+    ssl: databaseSsl(env),
     entities: [Imovel],
     synchronize: env.DB_SYNCHRONIZE === 'true',
     extra: {

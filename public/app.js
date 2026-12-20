@@ -149,6 +149,27 @@ function getFilters() {
   };
 }
 
+const MENSAGEM_INDISPONIVEL = 'O serviço está temporariamente indisponível. Tente novamente em alguns instantes.';
+
+// Conexões lentas ou caídas não podem deixar a tela presa em "Carregando".
+function buscarComPrazo(url, prazoMs, controller = new AbortController()) {
+  const timer = setTimeout(() => controller.abort(), prazoMs);
+  return fetch(url, { signal: controller.signal, cache: 'no-cache' }).finally(() => clearTimeout(timer));
+}
+
+function mensagemDeErro(response) {
+  if (response && response.status === 429) {
+    const segundos = Number(response.headers.get('Retry-After')) || 60;
+    return `Muitas consultas em pouco tempo. Aguarde ${segundos} segundos e tente novamente.`;
+  }
+  if (response && response.status >= 400 && response.status < 500) {
+    return 'Não foi possível concluir a consulta. Confira os filtros e tente novamente.';
+  }
+  return MENSAGEM_INDISPONIVEL;
+}
+
+let buscaAtual = null;
+
 async function carregarImoveis() {
   setStatus('Carregando imóveis...');
   const filters = getFilters();
@@ -157,10 +178,16 @@ async function carregarImoveis() {
   if (filters.tipo) params.set('tipo', filters.tipo);
   if (filters.classificacaoFundiaria) params.set('classificacaoFundiaria', filters.classificacaoFundiaria);
   if (filters.busca) params.set('busca', filters.busca);
+  // uma busca nova cancela a anterior, para uma resposta atrasada não sobrescrever a atual
+  if (buscaAtual) buscaAtual.abort();
+  const controller = new AbortController();
+  buscaAtual = controller;
+  let response;
   try {
-    const response = await fetch('/api/v1/imoveis?' + params.toString());
+    response = await buscarComPrazo('/api/v1/imoveis?' + params.toString(), 30000, controller);
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
+    if (buscaAtual !== controller) return;
     document.getElementById('cache').textContent = response.headers.get('X-Cache') || 'MISS';
     document.getElementById('responseTime').textContent = (data.responseTimeMs ?? '-') + ' ms';
     document.getElementById('pageInfo').textContent = `Página ${data.meta.page} de ${data.meta.totalPages}`;
@@ -169,8 +196,8 @@ async function carregarImoveis() {
     renderTable(data.data || []);
     renderMap(data.data || [], filters);
     setStatus(`${data.meta.total} registros encontrados.`);
-  } catch (error) {
-    setStatus('Erro de rede ao carregar imóveis: ' + error.message, true);
+  } catch (_) {
+    if (buscaAtual === controller) setStatus(mensagemDeErro(response), true);
   }
 }
 
@@ -267,24 +294,54 @@ function renderTable(items) {
   });
 }
 
+const INTERVALO_SAUDE_MS = 30000;
+const INTERVALO_SAUDE_MAXIMO_MS = 300000;
+let saudeTimer = null;
+let saudeEmAndamento = false;
+let saudeFalhas = 0;
+let saudeProximaEm = 0;
+
+function mostrarSaude(texto, ok) {
+  const el = document.getElementById('health');
+  el.textContent = texto;
+  el.className = 'value ' + (ok ? 'health-up' : 'health-down');
+}
+
+function agendarSaude(esperaMs) {
+  clearTimeout(saudeTimer);
+  // aba escondida não consulta; ao voltar, o visibilitychange reagenda
+  if (!document.hidden) saudeTimer = setTimeout(atualizarHealth, esperaMs);
+}
+
 async function atualizarHealth() {
+  if (saudeEmAndamento || document.hidden) return;
+  saudeEmAndamento = true;
   try {
-    const res = await fetch('/api/v1/health');
+    // rota de monitoramento: não desconta da cota de consultas
+    const res = await buscarComPrazo('/api/v1/health/status', 8000);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
-    const el = document.getElementById('health');
-    el.textContent = `DB ${data.database} / Redis ${data.redis}`;
-    el.className = 'value ' + (data.database === 'up' && data.redis === 'up' ? 'health-up' : 'health-down');
+    mostrarSaude(`DB ${data.database} / Redis ${data.redis}`, data.database === 'up' && data.redis === 'up');
     const stats = data.cacheStats || {};
     document.getElementById('cacheStats').textContent = `${stats.hits || 0} / ${stats.misses || 0} / ${stats.errors || 0}`;
+    saudeFalhas = data.database === 'up' ? 0 : saudeFalhas + 1;
   } catch (_) {
-    const el = document.getElementById('health');
-    el.textContent = 'DB down / Redis degraded';
-    el.className = 'value health-down';
+    mostrarSaude('Indisponível', false);
+    saudeFalhas += 1;
+  } finally {
+    saudeEmAndamento = false;
+    const espera = Math.min(INTERVALO_SAUDE_MS * 2 ** Math.min(saudeFalhas, 4), INTERVALO_SAUDE_MAXIMO_MS);
+    saudeProximaEm = Date.now() + espera;
+    agendarSaude(espera);
   }
 }
 
-function exportUrl(format) {
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearTimeout(saudeTimer);
+  else agendarSaude(Math.max(0, saudeProximaEm - Date.now()));
+});
+
+async function exportUrl(format) {
   const filters = getFilters();
   const params = new URLSearchParams({ format });
   if (filters.status) params.set('status', filters.status);
@@ -299,7 +356,33 @@ function exportUrl(format) {
       params.set('busca', busca);
     }
   }
-  window.location.href = '/api/v1/imoveis/export?' + params.toString();
+  await baixarArquivo('/api/v1/imoveis/export?' + params.toString(), `inovacar-export.${format}`);
+}
+
+let exportando = false;
+
+// Baixa por fetch para mostrar uma mensagem legível em caso de erro, em vez do JSON cru da API.
+async function baixarArquivo(url, nome) {
+  if (exportando) return;
+  exportando = true;
+  setStatus('Preparando o arquivo...');
+  let response;
+  try {
+    response = await buscarComPrazo(url, 120000);
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = nome;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    setStatus(response.headers.get('X-Truncated') === 'true'
+      ? `Arquivo gerado com os primeiros 500 de ${response.headers.get('X-Total-Count')} registros.`
+      : 'Arquivo gerado.');
+  } catch (_) {
+    setStatus(mensagemDeErro(response && !response.ok ? response : null), true);
+  } finally {
+    exportando = false;
+  }
 }
 
 document.getElementById('buscar').addEventListener('click', () => { page = 1; carregarImoveis(); });
@@ -313,4 +396,3 @@ document.getElementById('exportCsv').addEventListener('click', (event) => {
 
 carregarImoveis();
 atualizarHealth();
-setInterval(atualizarHealth, 15000);

@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
+    image: postgis/postgis:18-3.6@sha256:4a43e3c3e5d55b9208240fc71db543b79c638766280c625a425bd0a2390989c4
     container_name: inovacar_postgis
     restart: unless-stopped
     environment:
@@ -10,7 +10,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - postgis_data:/var/lib/postgresql/data
+      - postgis18_data:/var/lib/postgresql
       - ./database/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
@@ -65,4 +65,5 @@ services:
         condition: service_healthy
 
 volumes:
-  postgis_data:
+  # volume novo: o PostgreSQL 18 não abre dados do 16; o volume antigo (postgis_data) fica intacto
+  postgis18_data:

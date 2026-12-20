@@ -14,8 +14,7 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
-import { exportLimit } from './api-profiles';
+import { ExportQuota } from './api-profiles';
 import { auditEvent } from './audit';
 import {
   CACHE_CONTROL_NO_STORE,
@@ -23,6 +22,7 @@ import {
   CacheControl,
   CacheControlInterceptor,
 } from './http-cache';
+import { DatabaseUnavailableInterceptor } from './db-unavailable.interceptor';
 import { ImoveisService } from './imoveis.service';
 import {
   BboxResponseDto,
@@ -41,7 +41,7 @@ import {
 @ApiSecurity('api-key')
 @ApiUnauthorizedResponse({ description: 'Chave de API enviada em X-API-Key é inválida, expirada ou revogada. Sem o cabeçalho o acesso anônimo é permitido.' })
 @ApiTooManyRequestsResponse({ description: 'Cota por minuto excedida para o perfil. Veja o cabeçalho Retry-After (segundos).' })
-@UseInterceptors(CacheControlInterceptor)
+@UseInterceptors(DatabaseUnavailableInterceptor, CacheControlInterceptor)
 @Controller('api/v1')
 export class ImoveisController {
   private readonly logger = new Logger(ImoveisController.name);
@@ -130,7 +130,7 @@ export class ImoveisController {
 
   @Get('imoveis/export')
   @CacheControl(CACHE_CONTROL_PUBLIC)
-  @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
+  @ExportQuota()
   @ApiOperation({ summary: 'Exportação aberta de até 500 imóveis em GeoJSON ou CSV' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou formato inválidos.' })
   @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
@@ -159,7 +159,7 @@ export class ImoveisController {
 
   @Get('imoveis/geojson')
   @CacheControl(CACHE_CONTROL_PUBLIC)
-  @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
+  @ExportQuota()
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato GeoJSON' })
   @ApiOkResponse({ description: 'Arquivo de exportação GeoJSON (FeatureCollection).' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
@@ -188,7 +188,7 @@ export class ImoveisController {
 
   @Get('imoveis/csv')
   @CacheControl(CACHE_CONTROL_PUBLIC)
-  @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
+  @ExportQuota()
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato CSV' })
   @ApiOkResponse({ description: 'Arquivo de exportação CSV.' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })

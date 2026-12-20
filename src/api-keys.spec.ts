@@ -1,12 +1,12 @@
 import { Controller, Get, INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { Throttle, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { ApiKeyThrottlerGuard } from './api-key-throttler.guard';
 import { ApiKeysService, FailedAuthLimiter, generateApiKey, hashApiKey } from './api-keys';
-import { exportLimit, generalLimit, QUOTAS } from './api-profiles';
+import { ExportQuota, generalLimit, QUOTAS } from './api-profiles';
 import { parseArgs, run } from './apikey-cli';
 
 describe('chaves de API: geração e hash (S-05)', () => {
@@ -43,7 +43,7 @@ class TestController {
   }
 
   @Get('export')
-  @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
+  @ExportQuota()
   exportar() {
     return { ok: true };
   }

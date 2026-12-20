@@ -1,6 +1,7 @@
 import { Client } from 'pg';
 import { generateApiKey, hashApiKey } from './api-keys';
 import { KEY_PROFILES } from './api-profiles';
+import { adminClientConfig } from './db-client-config';
 
 /** Administração de chaves: `npm run apikey -- create --label "Banco X" --profile instituicao_financeira --days 90` */
 export interface CliArgs {
@@ -51,7 +52,7 @@ export async function run(argv: string[], client: Pick<Client, 'query'>, log: (m
       'UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL',
       [options.id],
     );
-    log(result.rowCount ? 'Chave revogada (vale em até 60 s em cada instância).' : 'Nenhuma chave ativa com esse id.');
+    log(result.rowCount ? 'Chave revogada (vale em até 5 s em cada instância).' : 'Nenhuma chave ativa com esse id.');
     return;
   }
   if (command === 'list') {
@@ -68,20 +69,7 @@ export async function run(argv: string[], client: Pick<Client, 'query'>, log: (m
 }
 
 if (require.main === module) {
-  const client = new Client(
-    process.env.DATABASE_URL
-      ? { connectionString: process.env.DATABASE_URL }
-      : {
-          host: process.env.DB_HOST || 'localhost',
-          port: Number(process.env.DB_PORT) || 5432,
-          user: process.env.DB_USER || 'inovacar',
-          password: process.env.DB_PASSWORD,
-          database: process.env.DB_NAME || 'inovacar_db',
-          ssl: process.env.DB_SSL === 'true'
-            ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
-            : false,
-        },
-  );
+  const client = new Client(adminClientConfig());
   client
     .connect()
     .then(() => run(process.argv.slice(2), client))

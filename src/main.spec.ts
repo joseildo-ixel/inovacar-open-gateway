@@ -60,7 +60,8 @@ describe('application bootstrap', () => {
     expect(estilos).toEqual([["'self'"], ["'self'", "'unsafe-inline'"]]);
     expect(app.enableCors).toHaveBeenCalledWith({
       origin: 'http://localhost:3000',
-      exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
+      methods: ['GET', 'HEAD', 'OPTIONS'],
+      exposedHeaders: expect.arrayContaining(['X-Cache', 'X-Truncated', 'X-Total-Count', 'Retry-After']),
     });
     expect(app.useGlobalPipes).toHaveBeenCalledWith(expect.objectContaining({
       validatorOptions: expect.objectContaining({ whitelist: true, forbidNonWhitelisted: true }),
@@ -92,7 +93,8 @@ describe('application bootstrap', () => {
 
     expect(app.enableCors).toHaveBeenCalledWith({
       origin: 'https://example.test',
-      exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
+      methods: ['GET', 'HEAD', 'OPTIONS'],
+      exposedHeaders: expect.arrayContaining(['X-Cache', 'X-Truncated', 'X-Total-Count', 'Retry-After']),
     });
     expect(app.listen).toHaveBeenCalledWith('4312', '0.0.0.0');
   });

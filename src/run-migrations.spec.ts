@@ -25,6 +25,7 @@ describe('database migration runner', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     delete process.env.DATABASE_URL;
+    delete process.env.DB_HOST; // o CI define DB_HOST no job; com DATABASE_URL seria ambíguo
     delete process.env.DB_SSL;
     appliedVersions = new Set<string>();
     executedMigrations = [];

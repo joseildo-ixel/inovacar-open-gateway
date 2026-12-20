@@ -2,10 +2,11 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import type { NextFunction, Request, Response } from 'express';
 import { resolveTrustProxy } from './trust-proxy';
+import { productionWarnings, resolveCorsOrigin } from './cors';
 import { stableEtag } from './http-cache';
 
 const securityHeaders = (styleSrc: string[]) =>
@@ -15,6 +16,7 @@ const securityHeaders = (styleSrc: string[]) =>
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
         styleSrc,
+        fontSrc: ["'self'", 'data:'], // nenhuma fonte externa no portal nem no Swagger
         imgSrc: [
           "'self'",
           'data:',
@@ -36,10 +38,14 @@ export function configureApp(app: NestExpressApplication): void {
   const portalHeaders = securityHeaders(["'self'"]);
   const docsHeaders = securityHeaders(["'self'", "'unsafe-inline'"]);
   app.use((req: Request, res: Response, next: NextFunction) =>
-    (req.path?.toLowerCase().startsWith('/api/docs') ? docsHeaders : portalHeaders)(req, res, next));
+    (/^\/api\/docs(\/|$)/i.test(req.path ?? '') ? docsHeaders : portalHeaders)(req, res, next));
   app.enableCors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
-    exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
+    origin: resolveCorsOrigin(process.env.CORS_ORIGIN),
+    methods: ['GET', 'HEAD', 'OPTIONS'], // a API é somente leitura
+    exposedHeaders: [
+      'X-Cache', 'X-Truncated', 'X-Total-Count', 'Content-Disposition',
+      'Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset',
+    ],
   });
   app.useGlobalPipes(new ValidationPipe({
     transform: true,
@@ -55,6 +61,7 @@ export async function bootstrap() {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   configureApp(app);
+  for (const warning of productionWarnings(process.env)) new Logger('Configuracao').warn(warning);
   app.enableShutdownHooks(); // SIGTERM encerra pool do banco, Redis e conexões em andamento
 
   const config = new DocumentBuilder()
