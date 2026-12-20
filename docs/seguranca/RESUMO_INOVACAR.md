@@ -74,4 +74,4 @@ Cada frase tem comprovação no repositório. **Use a de CI somente depois de ve
 | Retenção de logs de 30 dias é política, não aplicada pela aplicação | Pendente de operação | Definir o coletor de logs e a retenção efetiva |
 | Pipeline novo ainda não executou no GitHub | Validado localmente com os mesmos comandos | Abrir o PR e confirmar o verde |
 | Aderência a OGC API – Features | Não implementada; filtros (`bbox`, `limit`, `cursor`) e GeoJSON já seguem o mesmo modelo | Expor `/collections/imoveis/items` mapeando `bbox`, `limit` e `cursor` |
-| 18 vulnerabilidades moderadas em dependências do Jest (desenvolvimento); 0 em produção | Sem correção compatível (`AUDITORIA.md` §3.4) | Acompanhar novas versões do Jest |
+| Alertas moderados em dependências do Jest (desenvolvimento) | Resolvidos com `overrides` (`ENDURECIMENTO.md` §9) | Remover os `overrides` quando o Jest atualizar |

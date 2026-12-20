@@ -131,6 +131,9 @@ curl -s -D - -o /dev/null -H 'X-Forwarded-For: 5.6.7.8' $URL | grep -i x-ratelim
 | O cabeçalho forjado reinicia a contagem em 59 | valor **alto** (a API acredita no cliente) | diminua 1 |
 | Os três testes passam | valor correto | registre o número |
 
+Use `curl -4` nas duas redes para comparar sempre o mesmo protocolo (IPv6 é contado por `/64`). Faça poucas requisições,
+em um horário sem uso: os cabeçalhos de cota não trazem dados pessoais, e não é preciso registrar nenhum IP.
+
 Ensaiado localmente com um salto. Nunca use `TRUST_PROXY=true` (a API recusa).
 
 ## 3.1. Monitoramento: qual endpoint usar
@@ -141,7 +144,8 @@ Ensaiado localmente com um salto. Nunca use `TRUST_PROXY=true` (a API recusa).
 |---|---|---|---|---|
 | `/api/v1/health/live` | Health check do Render e `HEALTHCHECK` da imagem | não | `200` com o processo no ar | própria |
 | `/api/v1/health/ready` | Validação pós-implantação e monitor externo | PostgreSQL (limite de 2 s) e Redis (0,5 s) | `200` ou `503` | própria |
-| `/api/v1/health` | Portal e diagnóstico (contrato inalterado) | sim | `200`, mesmo degradado | **a do usuário** |
+| `/api/v1/health/status` | Situação exibida pelo portal | PostgreSQL e Redis | `200`, mesmo degradado | própria |
+| `/api/v1/health` | Diagnóstico (contrato inalterado) | sim | `200`, mesmo degradado | **a do usuário** |
 
 - `ready` responde `503` somente sem o banco. Sem Redis responde `200` com `"redis":"degraded"`: a API atende pelo banco e
   conta as cotas em memória, por instância.

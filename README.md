@@ -57,6 +57,8 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    docker compose up -d --build
    ```
 
+   O banco local usa PostgreSQL 18 / PostGIS 3.6 no volume `postgis18_data`. Um volume antigo (`postgis_data`, PostgreSQL 16) não é apagado nem reaproveitado; veja [ENDURECIMENTO.md](docs/seguranca/ENDURECIMENTO.md) §8.
+
    O Compose aguarda os healthchecks do PostgreSQL e Redis antes de iniciar a API. Na primeira inicialização, os arquivos SQL em `database/migrations/` criam o esquema espacial com `synchronize` desabilitado; o serviço importa a base dos arquivos em `data/` e associa geometrias a `cod_imovel`.
 
    As variáveis documentadas em [.env.example](./.env.example) são:
@@ -109,6 +111,7 @@ Swagger interativo: [http://localhost:3000/api/docs](http://localhost:3000/api/d
 | --- | --- |
 | `GET /` | Portal público |
 | `GET /api/v1/health` | Estado do serviço |
+| `GET /api/v1/health/status` | Situação exibida pelo portal (não consome a cota de consultas) |
 | `GET /api/v1/estatisticas` | Indicadores agregados |
 | `GET /api/v1/dicionario` | Metadados oficiais dos campos publicados |
 | `GET /api/v1/imoveis?municipio=Palmares&status=AT&page=1&limit=20` | Consulta paginada; filtros `municipio`, `status` e `pequenoProdutor=true` (até 4 MF, critério fundiário preliminar; não determina elegibilidade ao PRONAF) |
