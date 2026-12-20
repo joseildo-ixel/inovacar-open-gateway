@@ -44,6 +44,16 @@ export class HealthService {
     return this.last.result;
   }
 
+  /** Situação mostrada pelo portal: reaproveita a sondagem com timeout e cache curto da prontidão. */
+  async status() {
+    const { checks } = await this.readiness();
+    return {
+      status: checks.database === 'up' && checks.redis === 'up' ? 'ok' : 'degraded',
+      ...checks,
+      cacheStats: this.redis.getStats(),
+    };
+  }
+
   private async check(): Promise<Readiness> {
     const [database, redis] = await Promise.all([
       within(this.probeDatabase(), DATABASE_PROBE_TIMEOUT_MS),

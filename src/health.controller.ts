@@ -20,6 +20,14 @@ export class HealthController {
     return { status: 'ok' };
   }
 
+  @Get('status')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Situação exibida pelo portal; não consome a cota de consultas do cidadão' })
+  @ApiOkResponse({ schema: { example: { status: 'ok', database: 'up', redis: 'up', cacheStats: { hits: 0, misses: 0, errors: 0 } } } })
+  status() {
+    return this.health.status();
+  }
+
   @Get('ready')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Prontidão para atender: exige o banco; Redis fora apenas degrada' })

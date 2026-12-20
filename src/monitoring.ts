@@ -23,10 +23,12 @@ export class MonitoringRateGuard implements CanActivate {
     const http = context.switchToHttp();
     const ip = clientNetwork(http.getRequest<{ ip?: string }>().ip);
     const now = Date.now();
-    let window = this.windows.get(ip, now);
+    // um contador por rota: o portal (status) não esgota o limite de live e ready
+    const bucket = `${context.getHandler?.()?.name ?? ''}|${ip}`;
+    let window = this.windows.get(bucket, now);
     if (!window) {
       window = { hits: 0, resetAt: now + 60_000 };
-      this.windows.set(ip, window, now);
+      this.windows.set(bucket, window, now);
     }
     window.hits += 1;
     if (window.hits > MONITORING_LIMIT_PER_MINUTE) {
