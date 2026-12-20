@@ -95,8 +95,7 @@
     "typescript": "^6.0.2"
   },
   "overrides": {
-    "@nestjs/cli": {
-      "minimatch": "^11.0.10"
-    }
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.19"
   }
 }
