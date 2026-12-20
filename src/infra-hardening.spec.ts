@@ -65,4 +65,19 @@ describe('endurecimento de infraestrutura (S-12, S-13)', () => {
       expect(compose).toContain('TRUST_PROXY: ${TRUST_PROXY:-false}');
     });
   });
+
+  describe('GitHub Actions', () => {
+    const ci = read('.github/workflows/ci.yml');
+    const valores = (chave: string) =>
+      [...ci.matchAll(new RegExp(`^\\s+${chave}:[ \\t]*(\\S+)`, 'gm'))].map((match) => match[1]);
+
+    it.each([
+      ['DB_USER', 'POSTGRES_USER'],
+      ['DB_PASSWORD', 'POSTGRES_PASSWORD'],
+      ['DB_NAME', 'POSTGRES_DB'],
+    ])('declara %s uma única vez, igual a %s do banco descartável', (daAplicacao, doServico) => {
+      expect(valores(doServico)).toHaveLength(1);
+      expect(valores(daAplicacao)).toEqual(valores(doServico));
+    });
+  });
 });
