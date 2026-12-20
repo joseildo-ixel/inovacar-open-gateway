@@ -32,12 +32,15 @@ describe('ImoveisService spatial data', () => {
     create: jest.fn((values: Partial<Imovel>) => Object.assign(new Imovel(), values)),
     save: jest.fn().mockResolvedValue([]),
     manager: { query: jest.fn().mockResolvedValue([]) },
+    query: undefined as jest.Mock | undefined, // só os testes de saúde a definem
     createQueryBuilder: jest.fn(() => queryBuilder),
   };
   const cacheService = {
     get: jest.fn().mockResolvedValue(null),
     set: jest.fn().mockResolvedValue(undefined),
     invalidateByPrefix: jest.fn().mockResolvedValue(undefined),
+    ping: undefined as jest.Mock | undefined, // só os testes de saúde as definem
+    getStats: undefined as jest.Mock | undefined,
   };
 
   beforeEach(async () => {

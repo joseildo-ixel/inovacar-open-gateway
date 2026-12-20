@@ -85,4 +85,29 @@ describe('RedisThrottlerStorage (S-08)', () => {
     expect(redis.eval).toHaveBeenCalledTimes(1);
     await storage.onModuleDestroy();
   });
+
+  it('cria o cliente na inicialização e o reaproveita na primeira requisição', async () => {
+    const redis = criarRedisFalso();
+    const storage = new StorageComClienteFalso(redis);
+    const criar = jest.spyOn(storage as unknown as { createClient(): unknown }, 'createClient');
+
+    storage.onModuleInit();
+    expect(criar).toHaveBeenCalledTimes(1);
+    await storage.increment('k', 1000, 1, 0, 'default');
+    expect(criar).toHaveBeenCalledTimes(1);
+    await storage.onModuleDestroy();
+  });
+
+  it('configuração de Redis inválida não derruba a inicialização', async () => {
+    const storage = new StorageComClienteFalso(criarRedisFalso());
+    jest.spyOn(storage as unknown as { createClient(): unknown }, 'createClient').mockImplementation(() => {
+      throw new Error('URL inválida');
+    });
+    const aviso = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    expect(() => storage.onModuleInit()).not.toThrow();
+    expect((await storage.increment('k', 1000, 1, 0, 'default')).totalHits).toBe(1);
+    expect(aviso).toHaveBeenCalled();
+    await storage.onModuleDestroy();
+  });
 });

@@ -6,6 +6,8 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { generateApiKey } from '../src/api-keys';
 import { RedisCacheService } from '../src/redis.service';
+import type * as AppModuleExports from '../src/app.module';
+import type * as MainExports from '../src/main';
 
 const describeRealE2e = process.env.RUN_REAL_E2E === 'true' ? describe : describe.skip;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -57,8 +59,9 @@ describeRealE2e('PostgreSQL indisponível e recuperação (serviços reais)', ()
     process.env.DB_HOST = 'localhost';
     process.env.DB_PORT = String(proxy.port);
     // importado só agora: a configuração do banco é lida na carga do módulo
-    const { AppModule } = await import('../src/app.module');
-    const { configureApp } = await import('../src/main');
+    // require tipado: o import() dinâmico relativo exigiria extensão de arquivo sob module=nodenext
+    const { AppModule } = require('../src/app.module') as typeof AppModuleExports;
+    const { configureApp } = require('../src/main') as typeof MainExports;
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     const nest = moduleRef.createNestApplication<NestExpressApplication>();
     configureApp(nest);

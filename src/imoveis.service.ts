@@ -331,7 +331,7 @@ export class ImoveisService implements OnModuleInit {
     const cacheKey = hashedCacheKey('bbox', {
       minLon, minLat, maxLon, maxLat, page, limit, cursor: filtros.cursor,
     });
-    const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
+    const cached = await this.cache.get<typeof response>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE', responseTimeMs: Date.now() - startedAt };
     }
@@ -447,7 +447,7 @@ export class ImoveisService implements OnModuleInit {
       cursor: filtros.cursor,
     });
 
-    const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
+    const cached = await this.cache.get<typeof response>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE', responseTimeMs: Date.now() - startedAt };
     }
@@ -519,7 +519,7 @@ export class ImoveisService implements OnModuleInit {
   async verificarComplianceCredito(codImovel: string) {
     const codigo = assertCodImovel(codImovel);
     const cacheKey = `compliance:v2:${codigo}`;
-    const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
+    const cached = await this.cache.get<typeof result>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE' };
     }
