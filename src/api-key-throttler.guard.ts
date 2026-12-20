@@ -13,6 +13,7 @@ import { ApiClient, clientOf, QUOTA_BUCKET } from './api-profiles';
 import { auditEvent, hashIp } from './audit';
 import { clientNetwork } from './client-ip';
 import { IS_MONITORING } from './monitoring';
+import { ProxyDiagnostics } from './proxy-diagnostics';
 
 type RequestLike = { headers: Record<string, unknown>; ip?: string; path?: string; apiClient?: ApiClient };
 
@@ -24,6 +25,7 @@ type RequestLike = { headers: Record<string, unknown>; ip?: string; path?: strin
 @Injectable()
 export class ApiKeyThrottlerGuard extends ThrottlerGuard {
   private readonly auditLogger = new Logger(ApiKeyThrottlerGuard.name);
+  private readonly proxyDiagnostics = new ProxyDiagnostics(this.auditLogger);
 
   @Inject(ApiKeysService)
   private readonly apiKeys!: ApiKeysService;
@@ -33,6 +35,7 @@ export class ApiKeyThrottlerGuard extends ThrottlerGuard {
       return true; // monitoramento: sem consulta ao banco e com limite próprio
     }
     const { req, res } = this.getRequestResponse(context) as { req: RequestLike; res: Record<string, unknown> };
+    this.proxyDiagnostics.record(req);
     const ip = clientNetwork(req.ip);
     // Falhas de chave só atingem quem envia chave: quem divide o IP com o autor das tentativas
     // continua com o acesso anônimo.

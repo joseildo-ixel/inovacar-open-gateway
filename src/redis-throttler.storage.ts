@@ -1,4 +1,4 @@
-import { Global, Injectable, Logger, Module, OnModuleDestroy } from '@nestjs/common';
+import { Global, Injectable, Logger, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import Redis from 'ioredis';
 import { BoundedMap } from './bounded-map';
@@ -85,11 +85,23 @@ export class MemoryWindows {
  * instância (S-08). Se o Redis estiver indisponível, degrada para memória local sem derrubar a API.
  */
 @Injectable()
-export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy {
+export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
   private readonly fallback = new MemoryWindows();
   private client: RedisLike | null = null;
   private skipRedisUntil = 0;
+
+  /**
+   * Conecta já na inicialização: criado só na primeira requisição, o cliente ainda estaria no aperto
+   * de mão quando o commandTimeout vencesse, e a cota começaria em memória para depois mudar ao Redis.
+   */
+  onModuleInit(): void {
+    try {
+      this.client ??= this.createClient();
+    } catch {
+      this.logger.warn('Não foi possível criar o cliente Redis do rate limit; nova tentativa na primeira requisição.');
+    }
+  }
 
   protected createClient(): RedisLike {
     const options = {

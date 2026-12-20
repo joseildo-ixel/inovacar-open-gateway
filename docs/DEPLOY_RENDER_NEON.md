@@ -1,6 +1,6 @@
 # Implantação no Render com Neon — roteiro seguro
 
-Preparado em 2026-12-19 para levar a branch `security/auditoria-inovacar` à demonstração pública.
+Preparado em 2026-12-19 para a primeira implantação do endurecimento, já incorporado à `main`.
 **Nada deste roteiro foi executado no Render ou no Neon.** O que aparece como *ensaiado* foi testado localmente, com um
 PostgreSQL/PostGIS que imita o Neon (dono sem superusuário) e um PgBouncer no lugar do *pooler*. Não houve teste com TLS.
 
@@ -40,6 +40,7 @@ Nunca grave valores no repositório.
 | `AUTO_SEED_ON_BOOT` | não | Padrão ligado; só importa quando falta algo |
 | `DB_STATEMENT_TIMEOUT_MS`, `DB_CONNECTION_TIMEOUT_MS`, `DB_POOL_MAX`, `MAX_BBOX_AREA_DEG2`, `MAX_PAGE_OFFSET` | não | Têm padrão |
 | `PORT` | **não definir** | O Render fornece (padrão 10000) |
+| `RATE_LIMIT_DIAGNOSTICS` | não | `true` só durante a medição da seção 3 |
 | `LOAD_TEST_QUOTA_MULTIPLIER` | **não definir** | Só para teste de carga; ignorada em produção |
 
 ### Precedência das credenciais
@@ -108,33 +109,13 @@ com a imagem construída desta branch.
 
 ## 3. `TRUST_PROXY`: como acertar o número de proxies
 
-Hoje a `main` fixa `trust proxy = 1`. Nesta branch o padrão é **não confiar** em proxy: sem `TRUST_PROXY`, todos os visitantes
-que chegam pelo mesmo proxy dividem a cota de 60 consultas por minuto. O número de saltos do Render **não está documentado**
-nas páginas consultadas; descubra por medição.
+Sem `TRUST_PROXY` a API **não confia** em proxy, e todos os visitantes que chegam pelo mesmo proxy dividem a cota de 60
+consultas por minuto. O número de saltos do Render não está documentado, e um valor baixo faz a contagem alternar entre
+contadores (observado em produção com `1`).
 
-Comece com `TRUST_PROXY=1`. Depois de implantar:
-
-```bash
-URL=https://SEU-SERVICO.onrender.com/api/v1/health
-# 1) na rede A (ex.: casa), duas vezes: o número deve cair de 1 em 1
-curl -s -D - -o /dev/null $URL | grep -i x-ratelimit-remaining
-# 2) na rede B (ex.: celular no 4G), logo em seguida: deve ter contagem PRÓPRIA (59)
-curl -s -D - -o /dev/null $URL | grep -i x-ratelimit-remaining
-# 3) na rede A, forjando o cabeçalho: a contagem deve CONTINUAR caindo, nunca voltar a 59
-curl -s -D - -o /dev/null -H 'X-Forwarded-For: 1.2.3.4' $URL | grep -i x-ratelimit-remaining
-curl -s -D - -o /dev/null -H 'X-Forwarded-For: 5.6.7.8' $URL | grep -i x-ratelimit-remaining
-```
-
-| Resultado | Significado | Ação |
-|---|---|---|
-| B continua a contagem de A, ou os números oscilam sem padrão | valor **baixo** (a API vê o proxy) | some 1 e repita |
-| O cabeçalho forjado reinicia a contagem em 59 | valor **alto** (a API acredita no cliente) | diminua 1 |
-| Os três testes passam | valor correto | registre o número |
-
-Use `curl -4` nas duas redes para comparar sempre o mesmo protocolo (IPv6 é contado por `/64`). Faça poucas requisições,
-em um horário sem uso: os cabeçalhos de cota não trazem dados pessoais, e não é preciso registrar nenhum IP.
-
-Ensaiado localmente com um salto. Nunca use `TRUST_PROXY=true` (a API recusa).
+Não ajuste por tentativa: meça com o diagnóstico descrito em
+[seguranca/VALIDACAO_RATE_LIMIT_RENDER.md](seguranca/VALIDACAO_RATE_LIMIT_RENDER.md) §5. Nunca use `TRUST_PROXY=true`
+(a API recusa).
 
 ## 3.1. Monitoramento: qual endpoint usar
 

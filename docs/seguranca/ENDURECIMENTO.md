@@ -56,7 +56,7 @@ IPv6 vira IPv4; IPv6 é agrupado em `/64`.
 Um número de saltos só é seguro se **todos os caminhos** até a aplicação tiverem essa quantidade de proxies (domínio
 próprio, CDN na frente, acesso direto). O Express confia no `n`-ésimo endereço a partir da direita
 ([documentação](https://expressjs.com/en/guide/behind-proxies.html)). A documentação do Render não informa quantos
-proxies existem: confirme pela medição de [DEPLOY_RENDER_NEON.md](../DEPLOY_RENDER_NEON.md) §3.
+proxies existem: confirme pela medição de [VALIDACAO_RATE_LIMIT_RENDER.md](VALIDACAO_RATE_LIMIT_RENDER.md) §5.
 
 ## 4. CORS e cabeçalhos
 
