@@ -9,13 +9,16 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
   private hits = 0;
   private misses = 0;
   private errors = 0;
+  private outageReported = false;
 
   onModuleInit() {
     try {
       const options = {
         maxRetriesPerRequest: 1,
         commandTimeout: 500, // Redis travado não pode pendurar as consultas: cai para o PostgreSQL
-        retryStrategy: (times: number) => (times > 2 ? null : 500),
+        connectTimeout: 2_000,
+        // Nunca desiste (senão o cache só voltaria reiniciando a API); o recuo evita tempestade.
+        retryStrategy: (times: number) => Math.min(times * 500, 10_000) + Math.floor(Math.random() * 250),
       };
       this.client = process.env.REDIS_URL
         ? new Redis(process.env.REDIS_URL, options)
@@ -27,12 +30,19 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
 
       this.client.on('connect', () => {
         this.connected = true;
+        this.outageReported = false;
         this.logger.log('Cache Redis conectado para consultas de alta escala.');
       });
 
       this.client.on('error', () => {
         this.connected = false;
-        this.errors += 1;
+        // uma indisponibilidade conta uma vez, não uma por tentativa de reconexão
+        if (!this.outageReported) this.errors += 1;
+        this.outageReported = true;
+      });
+
+      this.client.on('close', () => {
+        this.connected = false;
       });
     } catch {
       this.logger.warn('Redis indisponível; operando diretamente via PostgreSQL.');
@@ -51,7 +61,9 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
         return null;
       }
       this.hits += 1;
-      return JSON.parse(data) as T;
+      const value: unknown = JSON.parse(data);
+      // só objetos e listas são gravados por set(); qualquer outra coisa é tratada como ausente
+      return typeof value === 'object' && value !== null ? (value as T) : null;
     } catch {
       this.errors += 1;
       this.misses += 1;
@@ -106,8 +118,10 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    if (this.client) {
-      await this.client.quit();
-    }
+    const client = this.client;
+    if (!client) return;
+    // sem conexão, QUIT ficaria na fila esperando o Redis voltar
+    if (client.status && client.status !== 'ready') client.disconnect();
+    else await client.quit().catch(() => client.disconnect());
   }
 }
