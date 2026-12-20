@@ -27,8 +27,21 @@ if pttl < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]); pttl = tonumber(ARGV[1
 return {hits, pttl}
 `;
 
-const PEEK_SCRIPT = `
-return {tonumber(redis.call('GET', KEYS[1]) or '0'), redis.call('PTTL', KEYS[1])}
+// Vaga atômica em um contador com teto (ARGV[2]): conta e devolve a nova posição; cheio, devolve
+// teto+1 sem contar. Usado para falhas de autenticação, reservadas antes de consultar o banco.
+const RESERVE_SCRIPT = `
+local n = tonumber(redis.call('GET', KEYS[1]) or '0')
+if n >= tonumber(ARGV[2]) then return {n + 1, redis.call('PTTL', KEYS[1])} end
+n = redis.call('INCR', KEYS[1])
+if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+return {n, redis.call('PTTL', KEYS[1])}
+`;
+
+const RELEASE_SCRIPT = `
+local n = tonumber(redis.call('GET', KEYS[1]) or '0')
+if n > 0 then n = redis.call('DECR', KEYS[1]) end
+if n == 0 then redis.call('DEL', KEYS[1]) end
+return {n, redis.call('PTTL', KEYS[1])}
 `;
 
 /** Teto de contadores locais usados quando o Redis está fora. */
@@ -132,14 +145,14 @@ export class RedisThrottlerStorage implements ThrottlerStorage, OnModuleDestroy 
     };
   }
 
-  /** Lê um contador sem incrementá-lo. null = Redis indisponível. */
-  peek(key: string): Promise<CounterState | null> {
-    return this.run(PEEK_SCRIPT, key);
+  /** Ocupa uma vaga (hits <= max) ou informa que não há (hits > max). null = Redis indisponível. */
+  reserve(key: string, windowMs: number, max: number): Promise<CounterState | null> {
+    return this.run(RESERVE_SCRIPT, key, windowMs, max);
   }
 
-  /** Soma um evento em uma janela fixa sem bloqueio estendido. null = Redis indisponível. */
-  hit(key: string, windowMs: number): Promise<CounterState | null> {
-    return this.run(INCREMENT_SCRIPT, key, windowMs, Number.MAX_SAFE_INTEGER, 0);
+  /** Devolve uma vaga que não virou falha. */
+  async release(key: string): Promise<void> {
+    await this.run(RELEASE_SCRIPT, key);
   }
 
   async onModuleDestroy() {

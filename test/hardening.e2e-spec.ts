@@ -71,11 +71,13 @@ describeRealE2e('Endurecimento (serviços reais)', () => {
     const [a, b] = stores.map((store) => new SharedFailedAuthLimiter(store));
     const ip = `198.51.100.${Date.now() % 250}`;
     try {
-      for (let i = 0; i < 20; i += 1) await (i % 2 ? a : b).register(ip);
-      const retry = await a.retryAfterSeconds(ip);
-      expect(retry).toBeGreaterThan(0);
-      expect(retry).toBeLessThanOrEqual(60);
-      await expect(b.retryAfterSeconds(ip)).resolves.toBeGreaterThan(0);
+      const slots = await Promise.all(Array.from({ length: 60 }, (_, i) => (i % 2 ? a : b).reserve(ip)));
+      const refused = slots.filter((slot) => slot.retryAfter > 0);
+      expect(slots.length - refused.length).toBe(20);
+      expect(Math.max(...refused.map((slot) => slot.retryAfter))).toBeLessThanOrEqual(60);
+      await slots.find((slot) => slot.retryAfter === 0)?.release();
+      expect((await a.reserve(ip)).retryAfter).toBe(0);
+      expect((await b.reserve(ip)).retryAfter).toBeGreaterThan(0);
     } finally {
       await Promise.all(stores.map((store) => store.onModuleDestroy()));
     }

@@ -1,8 +1,6 @@
 import { createHash } from 'crypto';
 import {
   ExecutionContext,
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -10,7 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { API_KEY_HEADER, ApiKeysService } from './api-keys';
+import { ApiKeysService, TooManyFailuresException } from './api-keys';
 import { ApiClient, clientOf, QUOTA_BUCKET } from './api-profiles';
 import { auditEvent, hashIp } from './audit';
 import { clientNetwork } from './client-ip';
@@ -36,19 +34,13 @@ export class ApiKeyThrottlerGuard extends ThrottlerGuard {
     }
     const { req, res } = this.getRequestResponse(context) as { req: RequestLike; res: Record<string, unknown> };
     const ip = clientNetwork(req.ip);
-    // O bloqueio por falhas só atinge quem envia chave: quem divide o IP com o autor das
-    // tentativas continua com o acesso anônimo.
-    if (req.headers[API_KEY_HEADER] !== undefined) {
-      const retryAfter = await this.apiKeys.failedAuth.retryAfterSeconds(ip);
-      if (retryAfter > 0) {
-        this.setResponseHeader(res, 'Retry-After', retryAfter);
-        throw new HttpException('Muitas tentativas com chave de API inválida.', HttpStatus.TOO_MANY_REQUESTS);
-      }
-    }
+    // Falhas de chave só atingem quem envia chave: quem divide o IP com o autor das tentativas
+    // continua com o acesso anônimo.
     try {
       req.apiClient = await this.apiKeys.authenticate(req.headers, ip);
     } catch (error) {
       if (error instanceof UnauthorizedException) auditEvent(this.auditLogger, 'AUTH_FALHA', req, {});
+      if (error instanceof TooManyFailuresException) this.setResponseHeader(res, 'Retry-After', error.retryAfter);
       if (error instanceof ServiceUnavailableException) this.setResponseHeader(res, 'Retry-After', 5);
       throw error;
     }

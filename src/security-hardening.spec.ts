@@ -217,10 +217,15 @@ describe('falhas de autenticação compartilhadas entre réplicas', () => {
     const counters = new Map<string, number>();
     return {
       counters,
-      peek: jest.fn((k: string) => Promise.resolve({ hits: counters.get(k) ?? 0, pttl: 30_000 })),
-      hit: jest.fn((k: string) => {
-        counters.set(k, (counters.get(k) ?? 0) + 1);
-        return Promise.resolve({ hits: counters.get(k) as number, pttl: 30_000 });
+      reserve: jest.fn((k: string, _window: number, max: number) => {
+        const current = counters.get(k) ?? 0;
+        if (current >= max) return Promise.resolve({ hits: current + 1, pttl: 30_000 });
+        counters.set(k, current + 1);
+        return Promise.resolve({ hits: current + 1, pttl: 30_000 });
+      }),
+      release: jest.fn((k: string) => {
+        counters.set(k, (counters.get(k) ?? 1) - 1);
+        return Promise.resolve();
       }),
     };
   };
@@ -228,17 +233,18 @@ describe('falhas de autenticação compartilhadas entre réplicas', () => {
   it('20 falhas somadas em duas réplicas bloqueiam nas duas, sem IP na chave', async () => {
     const store = sharedStore();
     const [a, b] = [new SharedFailedAuthLimiter(store), new SharedFailedAuthLimiter(store)];
-    for (let i = 0; i < 20; i += 1) await (i % 2 ? a : b).register('203.0.113.9');
-    await expect(a.retryAfterSeconds('203.0.113.9')).resolves.toBe(30);
-    await expect(b.retryAfterSeconds('203.0.113.9')).resolves.toBe(30);
-    await expect(b.retryAfterSeconds('203.0.113.10')).resolves.toBe(0);
+    for (let i = 0; i < 20; i += 1) await (i % 2 ? a : b).reserve('203.0.113.9');
+    await expect(a.reserve('203.0.113.9')).resolves.toMatchObject({ retryAfter: 30 });
+    await expect(b.reserve('203.0.113.9')).resolves.toMatchObject({ retryAfter: 30 });
+    await expect(b.reserve('203.0.113.10')).resolves.toMatchObject({ retryAfter: 0 });
     expect([...store.counters.keys()].join()).not.toContain('203.0.113.9');
   });
 
-  it('sem Redis, conta localmente', async () => {
-    const limiter = new SharedFailedAuthLimiter({ peek: () => Promise.resolve(null), hit: () => Promise.resolve(null) });
-    for (let i = 0; i < 20; i += 1) await limiter.register('1.2.3.4');
-    await expect(limiter.retryAfterSeconds('1.2.3.4')).resolves.toBeGreaterThan(0);
+  it('sem Redis, conta localmente e devolve a vaga de quem não falhou', async () => {
+    const limiter = new SharedFailedAuthLimiter({ reserve: () => Promise.resolve(null), release: () => Promise.resolve() });
+    for (let i = 0; i < 50; i += 1) await (await limiter.reserve('1.2.3.4')).release();
+    for (let i = 0; i < 20; i += 1) await limiter.reserve('1.2.3.4');
+    expect((await limiter.reserve('1.2.3.4')).retryAfter).toBeGreaterThan(0);
   });
 
   it('o bloqueio não atinge quem, no mesmo IP, acessa sem chave', async () => {
@@ -295,7 +301,7 @@ describe('Redis: desconexão, respostas inválidas e recuperação', () => {
     jest.mocked(Redis).mockImplementation(() => clientWith('ready', jest.fn().mockResolvedValue(reply)) as never);
     const storage = new RedisThrottlerStorage();
     await expect(storage.increment('k', 1000, 5, 1000, 'default')).resolves.toMatchObject({ totalHits: 1, isBlocked: false });
-    await expect(storage.peek('k')).resolves.toBeNull();
+    await expect(storage.reserve('k', 1000, 5)).resolves.toBeNull();
   });
 
   it('o cache nunca desiste de reconectar, com recuo limitado', () => {
