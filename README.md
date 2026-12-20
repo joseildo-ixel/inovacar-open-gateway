@@ -72,7 +72,7 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    | `DB_SSL` | `false` | Habilita SSL para PostgreSQL |
    | `DB_SYNCHRONIZE` | `false` | Sincronização automática do TypeORM (desabilitada por padrão) |
    | `REDIS_URL` | `redis://localhost:6379` | URL Redis (no Compose, `redis://redis:6379`) |
-   | `CORS_ORIGIN` | `http://localhost:3000` | Origem permitida pelo CORS |
+   | `CORS_ORIGIN` | `http://localhost:3000` | Origens permitidas pelo CORS (`*` ou lista separada por vírgula) |
    | `AUDIT_IP_SALT` | vazio | Segredo do HMAC-SHA256 para pseudonimizar IPs em logs de auditoria; defina um valor secreto e estável por ambiente |
 
    Para executar o NestJS fora do Docker, configure essas variáveis no ambiente do processo; `.env` é usado diretamente pelo Docker Compose e não é carregado automaticamente pelo Node. O TypeORM não sincroniza o esquema automaticamente por padrão, inclusive em produção.
@@ -229,7 +229,7 @@ Resumo (detalhes em [`docs/seguranca/`](./docs/seguranca/) e [`SECURITY.md`](./S
 - **Acesso anônimo continua disponível**, com cota de 60 consultas/min por IP (10/min nas exportações). Excedida a cota, a API responde `429` com `Retry-After`.
 - **Chave de API opcional** (`X-API-Key`) para cotas maiores por perfil (`pesquisador`, `instituicao_financeira`, `administrador`). Só o hash da chave é guardado. Crie chaves com `npm run apikey -- create --label "Instituição X" --profile pesquisador --days 90` (use o nome da instituição, não de uma pessoa); revogue com `revoke --id <uuid>`.
 - **Limites que protegem a infraestrutura:** `MAX_BBOX_AREA_DEG2` (padrão 4 graus²), `MAX_PAGE_OFFSET` (padrão 10.000), `DB_STATEMENT_TIMEOUT_MS` (padrão 15.000). Para percorrer muitos registros use `cursor` (`meta.nextCursor`), que não usa `OFFSET` nem `COUNT`.
-- **Atrás de proxy/balanceador**, defina `TRUST_PROXY` com o número de saltos confiáveis (ex.: `1`). O padrão é não confiar em `X-Forwarded-For`; `true` é recusado.
+- **Atrás de proxy/balanceador**, defina `TRUST_PROXY` com o número de saltos confiáveis (ex.: `1`). O padrão é não confiar em `X-Forwarded-For`; `true` é recusado. Cotas, chaves, CORS, Redis e rollback: [docs/seguranca/ENDURECIMENTO.md](docs/seguranca/ENDURECIMENTO.md).
 - **Cache HTTP:** as consultas enviam `Cache-Control` público e `ETag` estável (`If-None-Match` retorna `304`).
 - **Banco:** a API pode (e deve) rodar com um usuário somente leitura (`npm run db:app-user`).
 - **CSP sem `unsafe-inline`** no portal e Leaflet servido pela própria aplicação; só a página do Swagger aceita estilos inline.

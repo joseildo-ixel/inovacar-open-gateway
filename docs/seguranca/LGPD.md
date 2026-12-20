@@ -42,7 +42,7 @@
 | Auditoria (`EXPORT_AUDIT`, `CONSULTA_AUDIT`) | stdout → coletor de logs da infraestrutura | **30 dias** (configurar no coletor; a aplicação não apaga logs) | Operador |
 | `api_keys` (hash, rótulo, perfil) | PostgreSQL | Enquanto a chave existir; após revogar/expirar, apagar em até 12 meses | Operador |
 | Cache de respostas | Redis | 2 a 5 minutos (TTL) | Automático |
-| Contadores de cota | Redis | 60 segundos | Automático |
+| Contadores de cota e de falhas de autenticação (IP em HMAC) | Redis | 60 segundos | Automático |
 
 O log **nunca** registra: IP em claro, a chave de API, parâmetros além dos filtros públicos, corpo de resposta.
 O HMAC é **pseudonimização, não anonimização**: com o sal e um IP candidato é possível confirmar a correlação.
@@ -50,6 +50,7 @@ Por isso o sal (`AUDIT_IP_SALT`) é obrigatório em produção e deve ser tratad
 
 ## 5. Trilha de auditoria
 
+Falhas de autenticação geram `AUTH_FALHA`; padrões de chave, e-mail, CPF, CNPJ e telefone digitados em filtros são omitidos.
 Exportações e consultas por código (`compliance`, `sobreposicoes`) geram evento JSON com `evento`, `rota`, filtros,
 `perfil`, `chaveId` e `ipHash`. Isso permite responder "qual perfil consultou o quê e quando" sem expor o IP.
 

@@ -201,7 +201,7 @@ em cerca de 2 s sem banco, voltou a `200` quando ele retornou e ficou em `200` d
 - [ ] Consulta bbox e sobreposições respondem
 - [ ] Exportações CSV e GeoJSON baixam (com `X-Truncated`)
 - [ ] `TRUST_PROXY` validado (seção 3)
-- [ ] Chave de API de teste funciona e, revogada, responde `401` (revogação leva até 60 s)
+- [ ] Chave de API de teste funciona e, revogada, responde `401` (revogação leva até 5 s)
 - [ ] Depois de trocar o usuário: chamar `/api/v1/health/ready` e uma consulta
 - [ ] Senha antiga de S-01 não vale no Neon nem no Redis
 - [ ] `neon-deploy.env` apagado
