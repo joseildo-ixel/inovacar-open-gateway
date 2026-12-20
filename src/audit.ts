@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'crypto';
 import type { Logger } from '@nestjs/common';
 import { ApiClient, clientOf } from './api-profiles';
+import { clientNetwork } from './client-ip';
 
 let processSalt: string | undefined;
 
@@ -18,7 +19,25 @@ export function auditSalt(): string {
 }
 
 export const hashIp = (ip: string | undefined): string =>
-  createHmac('sha256', auditSalt()).update(ip || '0.0.0.0').digest('hex').slice(0, 16);
+  createHmac('sha256', auditSalt()).update(clientNetwork(ip)).digest('hex').slice(0, 16);
+
+const MAX_LOGGED_TEXT = 120;
+// corta antes das expressões regulares: o caminho da rota chega aqui sem validação de tamanho
+const MAX_SCANNED_TEXT = 1_000;
+// O que um usuário pode colar por engano num filtro de texto livre e não deve ir para o log.
+const SENSITIVE_PATTERNS = [
+  /inv_[A-Za-z0-9_-]{16,}/g, // chave de API
+  /[^\s@"']+@[^\s@"']+\.[^\s@"']+/g, // e-mail
+  /(?<![A-Za-z0-9])\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}(?![A-Za-z0-9])/g, // CNPJ
+  /(?<![A-Za-z0-9])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![A-Za-z0-9])/g, // CPF
+  /(?<![A-Za-z0-9])\(?\d{2}\)? ?9?\d{4}-?\d{4}(?![A-Za-z0-9])/g, // telefone
+];
+
+const redact = (_key: string, value: unknown): unknown => {
+  if (typeof value !== 'string') return value;
+  return SENSITIVE_PATTERNS.reduce((text, pattern) => text.replace(pattern, '[omitido]'), value.slice(0, MAX_SCANNED_TEXT))
+    .slice(0, MAX_LOGGED_TEXT);
+};
 
 type RequestLike = { ip?: string; path?: string; apiClient?: ApiClient };
 
@@ -40,5 +59,5 @@ export function auditEvent(
     perfil: client.profile,
     chaveId: client.id,
     ipHash: hashIp(request?.ip),
-  }));
+  }, redact));
 }
