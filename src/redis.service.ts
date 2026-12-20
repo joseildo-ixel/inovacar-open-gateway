@@ -14,6 +14,7 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
     try {
       const options = {
         maxRetriesPerRequest: 1,
+        commandTimeout: 500, // Redis travado não pode pendurar as consultas: cai para o PostgreSQL
         retryStrategy: (times: number) => (times > 2 ? null : 500),
       };
       this.client = process.env.REDIS_URL

@@ -1,0 +1,5 @@
+# S-01 (docs/seguranca/AUDITORIA.md): credencial de banco commitada no início do projeto.
+# NÃO reescrevemos o histórico (preserva branches remotas); a credencial deve ser revogada/trocada
+# pelo mantenedor. Fingerprints = commit:arquivo:regra:linha (não contêm o valor).
+576ae551b7b227feb3d1b7c03bee92d269d1734e:README.md:generic-api-key:46
+4f19f597b64c1b041400e825e29291e8530ff3d8:docker-compose.yml:generic-api-key:8

@@ -49,7 +49,7 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    cp .env.example .env
    ```
 
-   Edite `DB_PASSWORD` antes de iniciar os serviços. O Compose carrega esse arquivo automaticamente.
+   Edite `DB_PASSWORD`, `REDIS_PASSWORD` (somente caracteres alfanuméricos, mantendo o mesmo valor em `REDIS_URL`) e `AUDIT_IP_SALT` antes de iniciar os serviços. O Compose carrega esse arquivo automaticamente e recusa iniciar sem essas variáveis.
 
 3. Suba API, PostgreSQL/PostGIS e Redis com um único comando:
 
@@ -84,6 +84,22 @@ Os polígonos rurais e códigos CAR são dados geográficos detalhados que podem
    ```
 
    O comando inicializa o contexto Nest e executa a mesma ingestão do serviço usada no boot da API. Se o GeoPackage estiver ausente, a ingestão é ignorada com um aviso.
+
+   No boot, o GeoPackage só é lido quando há algo a importar: base vazia, imóvel sem geometria ou dicionário de dados ainda não gravado. Depois disso, o dicionário vem da tabela `dicionario_dados`. `AUTO_SEED_ON_BOOT=false` desliga a ingestão automática.
+
+4. (Recomendado) Faça a API usar um usuário de banco somente leitura. Depois da primeira subida, preencha `APP_DB_USER` e `APP_DB_PASSWORD` no `.env` e execute:
+
+   ```bash
+   # bash/Git Bash; as senhas vêm do .env e não são digitadas no comando
+   set -a; . ./.env; set +a
+   docker compose run --rm --no-deps -e DB_USER=$DB_USER -e DB_PASSWORD=$DB_PASSWORD \
+     -e APP_DB_USER=$APP_DB_USER -e APP_DB_PASSWORD=$APP_DB_PASSWORD api node dist/db-app-user.js
+   docker compose up -d api
+   ```
+
+   O usuário criado só tem `SELECT` nas tabelas que a API consulta. Migrations, seed e a CLI de chaves continuam com o dono (`DB_USER`). Fora do Docker, use `npm run db:app-user`.
+
+   Em um banco criado antes desta versão, antes do comando acima aplique as migrations e o seed com o dono, no mesmo formato, trocando o final por `node dist/run-migrations.js` e depois `node dist/seed.js`.
 
 ## API
 
@@ -206,6 +222,21 @@ O canal público verificável para questões de privacidade e governança do pro
 
 Não publique o arquivo `.env` nem use a senha ilustrativa do `.env.example` em ambientes compartilhados ou de produção. `DB_SYNCHRONIZE` permanece desabilitado por padrão; ambientes de produção devem usar migrações controladas.
 
+## Segurança e limites de uso
+
+Resumo (detalhes em [`docs/seguranca/`](./docs/seguranca/) e [`SECURITY.md`](./SECURITY.md)):
+
+- **Acesso anônimo continua disponível**, com cota de 60 consultas/min por IP (10/min nas exportações). Excedida a cota, a API responde `429` com `Retry-After`.
+- **Chave de API opcional** (`X-API-Key`) para cotas maiores por perfil (`pesquisador`, `instituicao_financeira`, `administrador`). Só o hash da chave é guardado. Crie chaves com `npm run apikey -- create --label "Instituição X" --profile pesquisador --days 90` (use o nome da instituição, não de uma pessoa); revogue com `revoke --id <uuid>`.
+- **Limites que protegem a infraestrutura:** `MAX_BBOX_AREA_DEG2` (padrão 4 graus²), `MAX_PAGE_OFFSET` (padrão 10.000), `DB_STATEMENT_TIMEOUT_MS` (padrão 15.000). Para percorrer muitos registros use `cursor` (`meta.nextCursor`), que não usa `OFFSET` nem `COUNT`.
+- **Atrás de proxy/balanceador**, defina `TRUST_PROXY` com o número de saltos confiáveis (ex.: `1`). O padrão é não confiar em `X-Forwarded-For`; `true` é recusado.
+- **Cache HTTP:** as consultas enviam `Cache-Control` público e `ETag` estável (`If-None-Match` retorna `304`).
+- **Banco:** a API pode (e deve) rodar com um usuário somente leitura (`npm run db:app-user`).
+- **CSP sem `unsafe-inline`** no portal e Leaflet servido pela própria aplicação; só a página do Swagger aceita estilos inline.
+- **Porta da API:** o Compose publica em `127.0.0.1:3000`. Para uma demonstração autorizada na rede, `API_BIND_ADDRESS=0.0.0.0 docker compose up -d --no-deps api`; para fechar de novo, rode o mesmo comando sem a variável. O tráfego é HTTP sem TLS: na internet, use um proxy reverso.
+- **CI:** gitleaks, semgrep, trivy (código e imagem) e `npm audit` em todo PR, falhando em achados altos/críticos.
+- **Teste de carga reprodutível:** [`load/README.md`](./load/README.md).
+
 ## Migrações de banco de dados
 
 O schema inicial versionado está em `database/migrations/001-initial-schema.sql`. Execute `npm run db:migrate` para aplicar, em ordem, somente as migrações ainda não registradas na tabela `schema_migrations`; cada migração é executada em transação. Evoluções de esquema em produção devem ser feitas com migrações SQL incrementais numeradas (`database/migrations/002-...sql`, `003-...sql`, etc.), aplicadas em ordem e preservando os dados existentes. Não substitua migrações já aplicadas nem habilite sincronização automática de schema em produção.
@@ -223,7 +254,7 @@ npm test -- --coverage
 RUN_REAL_E2E=true npm run test:e2e
 ```
 
-Os testes E2E reais requerem PostgreSQL/PostGIS e Redis disponíveis, schema preparado com `npm run db:migrate` e as variáveis de conexão configuradas no ambiente.
+Os testes E2E reais requerem PostgreSQL/PostGIS e Redis disponíveis, schema preparado com `npm run db:migrate`, dados carregados com `npm run seed` e as variáveis de conexão no ambiente. **Eles gravam no banco** (imóveis e chaves de teste): use um banco descartável, nunca o de produção ou o que contém os dados que você quer preservar.
 
 ## Licença
 

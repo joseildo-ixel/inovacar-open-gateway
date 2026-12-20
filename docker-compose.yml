@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgis/postgis:16-3.4
+    image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
     container_name: inovacar_postgis
     restart: unless-stopped
     environment:
@@ -19,13 +19,18 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: inovacar_redis
     restart: unless-stopped
+    # Memória do cache limitada: evita esgotamento por cardinalidade de chaves (S-07)
+    # Senha obrigatória (S-13) e memória limitada (S-07)
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 128mb --maxmemory-policy allkeys-lru"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?erro_defina_REDIS_PASSWORD}
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -35,18 +40,23 @@ services:
     container_name: inovacar_api
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # Só este computador, por padrão. Para uma demonstração autorizada na rede, defina
+      # API_BIND_ADDRESS=0.0.0.0 (ou o IP de uma interface) e recrie o container.
+      - "${API_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     environment:
       PORT: 3000
       DB_HOST: db
       DB_PORT: 5432
-      DB_USER: ${DB_USER:-inovacar}
-      DB_PASSWORD: ${DB_PASSWORD:?erro_defina_DB_PASSWORD}
+      # Com APP_DB_USER/APP_DB_PASSWORD a API usa o usuário somente leitura (S-13, npm run db:app-user)
+      DB_USER: ${APP_DB_USER:-${DB_USER:-inovacar}}
+      DB_PASSWORD: ${APP_DB_PASSWORD:-${DB_PASSWORD:?erro_defina_DB_PASSWORD}}
+      AUTO_SEED_ON_BOOT: ${AUTO_SEED_ON_BOOT:-true}
       DB_NAME: ${DB_NAME:-inovacar_db}
       DB_SSL: ${DB_SSL:-false}
       DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       AUDIT_IP_SALT: ${AUDIT_IP_SALT:?erro_defina_AUDIT_IP_SALT}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:?erro_defina_REDIS_PASSWORD}@redis:6379
       CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3000}"
     depends_on:
       db:

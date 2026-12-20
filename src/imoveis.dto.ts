@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Imovel } from './imovel.entity';
 
 const toInt = ({ value }: { value: unknown }) => {
@@ -26,6 +26,12 @@ export class PaginationQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(300)
+  cursor?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
   municipio?: string;
 
   @IsOptional()
@@ -58,6 +64,7 @@ export class PaginationQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   codImovel?: string;
 
   @IsOptional()
@@ -94,6 +101,7 @@ export class PaginationQueryDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   busca?: string;
 }
 
@@ -135,23 +143,32 @@ export class BboxQueryDto {
   @Min(1)
   @Max(500)
   limit = 50;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  cursor?: string;
 }
 
 export class ExportQueryDto {
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   codImovel?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   cod_imovel?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   busca?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   municipio?: string;
 
   @IsOptional()

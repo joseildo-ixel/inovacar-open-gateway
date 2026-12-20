@@ -1,7 +1,6 @@
-import { Controller, Get, Logger, Param, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Logger, Param, Query, Req, Res, UseInterceptors } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Request } from 'express';
-import { createHmac } from 'crypto';
 import {
   ApiBadRequestResponse,
   ApiInternalServerErrorResponse,
@@ -10,9 +9,20 @@ import {
   ApiOperation,
   ApiParam,
   ApiQuery,
+  ApiSecurity,
   ApiTags,
+  ApiTooManyRequestsResponse,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { exportLimit } from './api-profiles';
+import { auditEvent } from './audit';
+import {
+  CACHE_CONTROL_NO_STORE,
+  CACHE_CONTROL_PUBLIC,
+  CacheControl,
+  CacheControlInterceptor,
+} from './http-cache';
 import { ImoveisService } from './imoveis.service';
 import {
   BboxResponseDto,
@@ -28,6 +38,10 @@ import {
 } from './imoveis.dto';
 
 @ApiTags('CAR Open Gateway (Dados Abertos & Compliance)')
+@ApiSecurity('api-key')
+@ApiUnauthorizedResponse({ description: 'Chave de API enviada em X-API-Key é inválida, expirada ou revogada. Sem o cabeçalho o acesso anônimo é permitido.' })
+@ApiTooManyRequestsResponse({ description: 'Cota por minuto excedida para o perfil. Veja o cabeçalho Retry-After (segundos).' })
+@UseInterceptors(CacheControlInterceptor)
 @Controller('api/v1')
 export class ImoveisController {
   private readonly logger = new Logger(ImoveisController.name);
@@ -35,6 +49,7 @@ export class ImoveisController {
   constructor(private readonly imoveisService: ImoveisService) {}
 
   @Get('health')
+  @CacheControl(CACHE_CONTROL_NO_STORE)
   @ApiOperation({ summary: 'Verifica disponibilidade do gateway e conexão com o banco' })
   @ApiOkResponse({ type: HealthResponseDto })
   async health() {
@@ -42,6 +57,7 @@ export class ImoveisController {
   }
 
   @Get('estatisticas')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({ summary: 'Indicadores consolidados de regularidade ambiental e perfil fundiário' })
   @ApiOkResponse({ type: EstatisticasResponseDto })
   estatisticas() {
@@ -49,6 +65,7 @@ export class ImoveisController {
   }
 
   @Get('dicionario')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({ summary: 'Metadados oficiais dos campos publicados no GeoPackage do SICAR' })
   @ApiOkResponse({ type: DicionarioFieldResponseDto, isArray: true })
   dicionario() {
@@ -56,6 +73,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({
     summary: 'Consulta granular paginada de imóveis do CAR (evita download de bases estaduais completas)',
   })
@@ -77,6 +95,7 @@ export class ImoveisController {
   @ApiQuery({ name: 'pequenoProdutor', required: false, type: Boolean, description: 'Filtra imóveis com até 4 módulos fiscais; critério fundiário preliminar, não determina elegibilidade ao PRONAF.' })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 50 })
+  @ApiQuery({ name: 'cursor', required: false, description: 'Cursor opaco de meta.nextCursor para paginação sem OFFSET; recomendado para percorrer muitos registros. Sem cursor, page é limitado a um deslocamento máximo.' })
   listar(
     @Query() query: PaginationQueryDto,
     @Res({ passthrough: true }) response: Response,
@@ -88,6 +107,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/bbox')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({ summary: 'Lista imóveis que intersectam uma caixa delimitadora em longitude/latitude' })
   @ApiOkResponse({ type: BboxResponseDto })
   @ApiBadRequestResponse({ description: 'Parâmetros de bounding box inválidos' })
@@ -97,6 +117,7 @@ export class ImoveisController {
   @ApiQuery({ name: 'maxLat', required: true, type: Number, example: -8.7 })
   @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 50 })
+  @ApiQuery({ name: 'cursor', required: false, description: 'Cursor opaco de meta.nextCursor para paginação sem OFFSET; recomendado para percorrer muitos registros. Sem cursor, page é limitado a um deslocamento máximo.' })
   bbox(
     @Query() query: BboxQueryDto,
     @Res({ passthrough: true }) response: Response,
@@ -108,7 +129,8 @@ export class ImoveisController {
   }
 
   @Get('imoveis/export')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @CacheControl(CACHE_CONTROL_PUBLIC)
+  @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
   @ApiOperation({ summary: 'Exportação aberta de até 500 imóveis em GeoJSON ou CSV' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro ou formato inválidos.' })
   @ApiInternalServerErrorResponse({ description: 'Erro interno ao exportar imóveis.' })
@@ -136,7 +158,8 @@ export class ImoveisController {
   }
 
   @Get('imoveis/geojson')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @CacheControl(CACHE_CONTROL_PUBLIC)
+  @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato GeoJSON' })
   @ApiOkResponse({ description: 'Arquivo de exportação GeoJSON (FeatureCollection).' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
@@ -164,7 +187,8 @@ export class ImoveisController {
   }
 
   @Get('imoveis/csv')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @CacheControl(CACHE_CONTROL_PUBLIC)
+  @Throttle({ default: { limit: exportLimit, ttl: 60000 } })
   @ApiOperation({ summary: 'Exporta até 500 imóveis no formato CSV' })
   @ApiOkResponse({ description: 'Arquivo de exportação CSV.' })
   @ApiBadRequestResponse({ description: 'Parâmetros de filtro inválidos.' })
@@ -193,6 +217,7 @@ export class ImoveisController {
   }
 
   @Get('imoveis/:codImovel/sobreposicoes')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({
     summary: 'Identifica sobreposições espaciais indicativas com outros imóveis',
     description:
@@ -207,7 +232,8 @@ export class ImoveisController {
     example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97',
     description: 'Código do imóvel no SICAR.',
   })
-  sobreposicoes(@Param('codImovel') codImovel: string) {
+  sobreposicoes(@Param('codImovel') codImovel: string, @Req() request?: Request) {
+    auditEvent(this.logger, 'CONSULTA_AUDIT', request, { consulta: 'sobreposicoes', codImovel });
     return this.imoveisService.obterSobreposicoes(codImovel);
   }
 
@@ -231,14 +257,6 @@ export class ImoveisController {
       classificacaoFundiaria: query.classificacaoFundiaria,
       format,
     });
-    const ip = request.ip || '0.0.0.0';
-    const auditSalt = process.env.NODE_ENV !== 'production'
-      ? process.env.AUDIT_IP_SALT || 'inovacar-piloto-audit-salt'
-      : process.env.AUDIT_IP_SALT || '';
-    const ipHash = createHmac('sha256', auditSalt)
-      .update(ip)
-      .digest('hex')
-      .slice(0, 16);
     const filters = {
       cod_imovel: query.codImovel ?? query.cod_imovel,
       busca: query.busca,
@@ -253,14 +271,12 @@ export class ImoveisController {
       classificacaoFundiaria: query.classificacaoFundiaria,
       format,
     };
-    this.logger.log(JSON.stringify({
-      evento: 'EXPORT_AUDIT',
-      rota: request.path,
+    auditEvent(this.logger, 'EXPORT_AUDIT', request, {
       filtros: filters,
       total: exportResult.total ?? 0,
-      ipHash,
-    }));
-    const truncated = exportResult.total >= 500;
+    });
+    // Truncado somente se existem mais registros do que os devolvidos (exatamente 500 não é truncamento).
+    const truncated = (exportResult.totalCount ?? exportResult.total) > exportResult.total;
     response.setHeader('X-Truncated', String(truncated));
     if (truncated) {
       response.setHeader('X-Total-Count', String(exportResult.totalCount ?? exportResult.total));
@@ -276,6 +292,7 @@ export class ImoveisController {
   }
 
   @Get('compliance/:codImovel')
+  @CacheControl(CACHE_CONTROL_PUBLIC)
   @ApiOperation({
     summary: 'Parecer indicativo preliminar da situação cadastral do imóvel no SICAR',
     description:
@@ -289,7 +306,8 @@ export class ImoveisController {
     name: 'codImovel',
     example: 'PE-2610004-0421D88039B34EC39046266F49BF6C97',
   })
-  compliance(@Param('codImovel') codImovel: string) {
+  compliance(@Param('codImovel') codImovel: string, @Req() request?: Request) {
+    auditEvent(this.logger, 'CONSULTA_AUDIT', request, { consulta: 'compliance', codImovel });
     return this.imoveisService.verificarComplianceCredito(codImovel);
   }
 }

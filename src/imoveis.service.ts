@@ -8,6 +8,8 @@ import initSqlJs = require('sql.js');
 import { Imovel } from './imovel.entity';
 import { DicionarioFieldResponseDto, SobreposicaoResponseDto } from './imoveis.dto';
 import { RedisCacheService } from './redis.service';
+import { assertCodImovel, hashedCacheKey, roundCoordinate } from './cache-key';
+import { assertBboxArea, assertPageOffset, decodeCursor, encodeCursor } from './query-limits';
 
 interface GeoPackageGeometry {
   codImovel: string;
@@ -39,6 +41,10 @@ interface FiltrosImoveis {
   classificacaoFundiaria?: string;
 }
 
+const MAX_SOBREPOSICOES = 100;
+
+const escapeLike = (value: string): string => value.replace(/[\\%_]/g, '\\$&');
+
 const classificarFundiariamente = (modulosFiscais: number): ClassificacaoFundiaria =>
   modulosFiscais <= 4 ? 'PEQUENA_PROPRIEDADE_ATE_4_MF' : 'ACIMA_DE_4_MF';
 
@@ -54,8 +60,21 @@ export class ImoveisService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    if (process.env.AUTO_SEED_ON_BOOT !== 'false') {
+    await this.carregarDicionario();
+    if (process.env.AUTO_SEED_ON_BOOT !== 'false' && (await this.precisaSeed())) {
+      await this.seedNoBoot();
+    }
+  }
+
+  /** Com usuário somente leitura (S-13) o boot não pode gravar: avisa e segue servindo. */
+  private async seedNoBoot(): Promise<void> {
+    try {
       await this.executarSeed();
+    } catch (error) {
+      // 42501: sem privilégio; 25006: transação somente leitura
+      const code = (error as { code?: string }).code;
+      if (code !== '42501' && code !== '25006') throw error;
+      this.logger.warn('Seed pendente e usuário sem permissão de escrita: execute `npm run seed` com o dono do banco.');
     }
   }
 
@@ -66,6 +85,7 @@ export class ImoveisService implements OnModuleInit {
     }
 
     this.dicionario = geoPackage.dicionario;
+    await this.salvarDicionario(geoPackage.dicionario);
 
     const count = await this.imovelRepo.count();
     if (count === 0) {
@@ -75,6 +95,51 @@ export class ImoveisService implements OnModuleInit {
     }
 
     await this.importarGeometrias(geoPackage.geometries, geoPackage.srid);
+  }
+
+  /**
+   * O GeoPackage só é lido (inteiro, em memória) quando há algo a importar (S-11). Com o
+   * dicionário no banco e a base completa, o boot não toca no arquivo nem grava nada, o que
+   * permite à API rodar com um usuário somente leitura (S-13).
+   */
+  private async precisaSeed(): Promise<boolean> {
+    if (this.dicionario.length === 0) return true;
+    const rows = (await this.imovelRepo.manager.query(
+      `SELECT NOT EXISTS (SELECT 1 FROM imoveis_car)
+           OR EXISTS (SELECT 1 FROM imoveis_car WHERE geom IS NULL) AS incompleta`,
+    )) as Array<{ incompleta: boolean }>;
+    return rows[0]?.incompleta !== false;
+  }
+
+  private async carregarDicionario(): Promise<void> {
+    try {
+      const rows = (await this.imovelRepo.manager.query(
+        `SELECT id, name_column, type_column, description, character_set, srid, created_date
+           FROM dicionario_dados ORDER BY id`,
+      )) as DicionarioFieldResponseDto[];
+      if (rows.length > 0) this.dicionario = rows;
+    } catch {
+      this.logger.warn('Tabela dicionario_dados indisponível (migration 004 não aplicada?).');
+    }
+  }
+
+  private async salvarDicionario(campos: DicionarioFieldResponseDto[]): Promise<void> {
+    try {
+      await this.imovelRepo.manager.query(
+        `INSERT INTO dicionario_dados
+           (id, name_column, type_column, description, character_set, srid, created_date)
+         SELECT * FROM jsonb_to_recordset($1::jsonb) AS campo(
+           id integer, name_column text, type_column text, description text,
+           character_set text, srid integer, created_date text)
+         ON CONFLICT (id) DO UPDATE SET
+           name_column = EXCLUDED.name_column, type_column = EXCLUDED.type_column,
+           description = EXCLUDED.description, character_set = EXCLUDED.character_set,
+           srid = EXCLUDED.srid, created_date = EXCLUDED.created_date`,
+        [JSON.stringify(campos)],
+      );
+    } catch {
+      this.logger.warn('Não foi possível persistir o dicionário de dados (migration 004 ou permissão de escrita).');
+    }
   }
 
   private async lerGeoPackage(): Promise<GeoPackageData | null> {
@@ -235,7 +300,8 @@ export class ImoveisService implements OnModuleInit {
     this.logger.log(`Geometrias PostGIS importadas/atualizadas: ${geometrias.length}.`);
   }
 
-  obterDicionario(): DicionarioFieldResponseDto[] {
+  async obterDicionario(): Promise<DicionarioFieldResponseDto[]> {
+    if (this.dicionario.length === 0) await this.carregarDicionario();
     return this.dicionario;
   }
 
@@ -246,6 +312,7 @@ export class ImoveisService implements OnModuleInit {
     maxLat?: number | string;
     page?: number;
     limit?: number;
+    cursor?: string;
   }) {
     const startedAt = Date.now();
     const minLon = this.parseCoordinate(filtros.minLon, 'minLon', -180, 180);
@@ -255,10 +322,15 @@ export class ImoveisService implements OnModuleInit {
     if (minLon >= maxLon || minLat >= maxLat) {
       throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
     }
+    assertBboxArea(minLon, minLat, maxLon, maxLat);
 
     const page = Math.min(500, Math.max(1, Number(filtros.page) || 1));
     const limit = Math.min(500, Math.max(1, Number(filtros.limit) || 50));
-    const cacheKey = `bbox:${minLon}:${minLat}:${maxLon}:${maxLat}:${page}:${limit}`;
+    const cursor = filtros.cursor ? decodeCursor(filtros.cursor, 1) : null;
+    if (!cursor) assertPageOffset(page, limit);
+    const cacheKey = hashedCacheKey('bbox', {
+      minLon, minLat, maxLon, maxLat, page, limit, cursor: filtros.cursor,
+    });
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE', responseTimeMs: Date.now() - startedAt };
@@ -271,14 +343,23 @@ export class ImoveisService implements OnModuleInit {
         { minLon, minLat, maxLon, maxLat, srid: 4326 },
       )
       .orderBy('i.codImovel', 'ASC');
+    if (cursor) {
+      qb.andWhere('i.codImovel > :cursorCod', { cursorCod: cursor[0] });
+    }
 
-    const total = await qb.clone().getCount();
-    const { entities: items, raw } = await qb
-      .clone()
-      .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getRawAndEntities();
+    // Paginação por cursor (keyset) dispensa COUNT e OFFSET: busca limit + 1 para saber se há mais.
+    const total = cursor ? null : await qb.clone().getCount();
+    const pageQuery = qb.clone().addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry');
+    const { entities: fetched, raw: fetchedRaw } = await (cursor
+      ? pageQuery.take(limit + 1)
+      : pageQuery.skip((page - 1) * limit).take(limit)
+    ).getRawAndEntities();
+    const hasMore = cursor ? fetched.length > limit : page * limit < (total ?? 0);
+    const items = fetched.slice(0, limit);
+    const raw = fetchedRaw.slice(0, limit);
+    const nextCursor = hasMore && items.length > 0
+      ? encodeCursor([items[items.length - 1].codImovel])
+      : null;
 
     const features = items.map((item, index) => ({
       type: 'Feature',
@@ -306,7 +387,9 @@ export class ImoveisService implements OnModuleInit {
       type: 'FeatureCollection',
       bbox: [minLon, minLat, maxLon, maxLat],
       features,
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      meta: cursor
+        ? { limit, hasMore, nextCursor }
+        : { total, page, limit, totalPages: Math.ceil((total ?? 0) / limit), nextCursor },
       fonte: 'SICAR/MGI (Base Pública Municipal - Palmares/PE)',
       dataCorte: '2026-12',
       nota: 'Dado estritamente informativo/cadastral e não substitui análise jurídica ou ambiental oficial.',
@@ -323,7 +406,7 @@ export class ImoveisService implements OnModuleInit {
     if (!Number.isFinite(coordinate) || coordinate < min || coordinate > max) {
       throw new BadRequestException(`O parâmetro ${name} precisa estar entre ${min} e ${max}.`);
     }
-    return coordinate;
+    return roundCoordinate(coordinate);
   }
 
   async listarGranular(filtros: {
@@ -342,19 +425,27 @@ export class ImoveisService implements OnModuleInit {
     classificacaoFundiaria?: string;
     page?: number;
     limit?: number;
+    cursor?: string;
   }) {
     const startedAt = Date.now();
     const page = Math.min(500, Math.max(1, Number(filtros.page) || 1));
     const limit = Math.min(100, Math.max(1, Number(filtros.limit) || 50));
-    const buscaKey = filtros.codImovel ? `exact:${filtros.codImovel}` : filtros.busca || 'all';
-    const classificacaoKey = filtros.classificacaoFundiaria
-      ? `:${filtros.classificacaoFundiaria}`
-      : '';
-    const bboxKey = [filtros.minLon, filtros.minLat, filtros.maxLon, filtros.maxLat]
-      .some((coordinate) => coordinate !== undefined)
-      ? `:bbox:${filtros.minLon}:${filtros.minLat}:${filtros.maxLon}:${filtros.maxLat}`
-      : '';
-    const cacheKey = `imoveis:${filtros.municipio || 'all'}:${filtros.status || filtros.indStatus || 'all'}:${filtros.tipo || filtros.indTipo || 'all'}:${buscaKey}:${Boolean(filtros.pequenoProdutor)}${classificacaoKey}${bboxKey}:${page}:${limit}`;
+    const cursor = filtros.cursor ? decodeCursor(filtros.cursor, 2) : null;
+    if (!cursor) assertPageOffset(page, limit);
+    const cacheKey = hashedCacheKey('imoveis', {
+      municipio: filtros.municipio?.toLowerCase(),
+      status: (filtros.status ?? filtros.indStatus)?.toUpperCase(),
+      tipo: (filtros.tipo ?? filtros.indTipo)?.toUpperCase(),
+      codImovel: filtros.codImovel?.trim(),
+      busca: filtros.busca?.trim().toLowerCase(),
+      pequenoProdutor: Boolean(filtros.pequenoProdutor),
+      classificacaoFundiaria: filtros.classificacaoFundiaria,
+      bbox: [filtros.minLon, filtros.minLat, filtros.maxLon, filtros.maxLat]
+        .map((coordinate) => (coordinate === undefined ? null : roundCoordinate(Number(coordinate)))),
+      page,
+      limit,
+      cursor: filtros.cursor,
+    });
 
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
@@ -365,15 +456,35 @@ export class ImoveisService implements OnModuleInit {
 
     this.aplicarFiltros(qb, filtros);
 
-    const total = await qb.clone().getCount();
-    const { entities: items, raw } = await qb
+    // Ordenação estável: datAtualizacao DESC (nulos por último), depois codImovel ASC.
+    if (cursor) {
+      const [cursorData, cursorCod] = cursor;
+      if (cursorData === null) {
+        qb.andWhere('(i.datAtualizacao IS NULL AND i.codImovel > :cursorCod)', { cursorCod });
+      } else {
+        qb.andWhere(
+          '(i.datAtualizacao < :cursorData OR i.datAtualizacao IS NULL OR (i.datAtualizacao = :cursorData AND i.codImovel > :cursorCod))',
+          { cursorData, cursorCod },
+        );
+      }
+    }
+    const total = cursor ? null : await qb.clone().getCount();
+    const pageQuery = qb
       .clone()
       .addSelect('ST_AsGeoJSON(i.geom)::json', 'geometry')
       .orderBy('i.datAtualizacao', 'DESC', 'NULLS LAST')
-      .addOrderBy('i.codImovel', 'ASC')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getRawAndEntities();
+      .addOrderBy('i.codImovel', 'ASC');
+    const { entities: fetched, raw: fetchedRaw } = await (cursor
+      ? pageQuery.take(limit + 1)
+      : pageQuery.skip((page - 1) * limit).take(limit)
+    ).getRawAndEntities();
+    const hasMore = cursor ? fetched.length > limit : page * limit < (total ?? 0);
+    const items = fetched.slice(0, limit);
+    const raw = fetchedRaw.slice(0, limit);
+    const ultimo = items[items.length - 1];
+    const nextCursor = hasMore && ultimo
+      ? encodeCursor([ultimo.datAtualizacao ? String(ultimo.datAtualizacao).slice(0, 10) : null, ultimo.codImovel])
+      : null;
 
     const geometriesByCodImovel = new Map<string, (typeof items)[number]['geom']>();
     for (const row of raw) {
@@ -385,10 +496,9 @@ export class ImoveisService implements OnModuleInit {
 
     const response = {
       meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
+        ...(cursor
+          ? { limit, hasMore, nextCursor }
+          : { total, page, limit, totalPages: Math.ceil((total ?? 0) / limit), nextCursor }),
         lgpdNotice: 'Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos.',
       },
       data: items.map((item) => Object.assign(new Imovel(), item, {
@@ -407,15 +517,16 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async verificarComplianceCredito(codImovel: string) {
-    const cacheKey = `compliance:v2:${codImovel.trim()}`;
+    const codigo = assertCodImovel(codImovel);
+    const cacheKey = `compliance:v2:${codigo}`;
     const cached = await this.cache.get<Record<string, unknown>>(cacheKey);
     if (cached) {
       return { ...cached, sourceCache: 'REDIS_CACHE' };
     }
 
-    const imovel = await this.imovelRepo.findOne({ where: { codImovel: codImovel.trim() } });
+    const imovel = await this.imovelRepo.findOne({ where: { codImovel: codigo } });
     if (!imovel) {
-      throw new NotFoundException(`Imóvel CAR ${codImovel} não encontrado na base.`);
+      throw new NotFoundException(`Imóvel CAR ${codigo} não encontrado na base.`);
     }
 
     const cadastroAtivo = imovel.indStatus === 'AT';
@@ -462,10 +573,10 @@ export class ImoveisService implements OnModuleInit {
   }
 
   async obterSobreposicoes(codImovel: string) {
-    const codigo = codImovel.trim();
+    const codigo = assertCodImovel(codImovel);
     const imovel = await this.imovelRepo.findOne({ where: { codImovel: codigo } });
     if (!imovel) {
-      throw new NotFoundException(`Imóvel CAR ${codImovel} não encontrado na base.`);
+      throw new NotFoundException(`Imóvel CAR ${codigo} não encontrado na base.`);
     }
 
     const cacheKey = `sobreposicoes:v1:${codigo}`;
@@ -494,34 +605,28 @@ export class ImoveisService implements OnModuleInit {
   }
 
   private async consultarSobreposicoes(codImovel: string): Promise<SobreposicaoResponseDto[]> {
+    // `b.geom && a.geom` usa o índice GiST antes de qualquer função (S-03);
+    // ST_MakeValid/ST_Intersection só rodam nos candidatos que passam pelo filtro de bbox.
     const rows = await this.imovelRepo.manager.query(
       `WITH alvo AS (
-         SELECT cod_imovel, ST_MakeValid(geom) AS geom,
+         SELECT cod_imovel, geom, ST_MakeValid(geom) AS geom_valida,
            ST_Area(ST_MakeValid(geom)::geography) AS area_m2
          FROM imoveis_car
          WHERE cod_imovel = $1 AND geom IS NOT NULL
        ),
        candidatos AS (
-         SELECT cod_imovel, ST_MakeValid(geom) AS geom
-         FROM imoveis_car
-         WHERE geom IS NOT NULL
-       ),
-       intersecoes AS MATERIALIZED (
-         SELECT
-           b.cod_imovel,
-           a.area_m2,
-           ST_Intersection(a.geom, b.geom) AS geom
+         SELECT b.cod_imovel, a.area_m2, a.geom_valida AS a_geom,
+           ST_MakeValid(b.geom) AS b_geom
          FROM alvo a
-         JOIN candidatos b
-           ON b.cod_imovel <> a.cod_imovel
-          AND ST_Intersects(a.geom, b.geom)
+         JOIN imoveis_car b
+           ON b.geom && a.geom
+          AND b.cod_imovel <> a.cod_imovel
        ),
-       areas AS MATERIALIZED (
-         SELECT
-           cod_imovel,
-           area_m2,
-           ST_Area(geom::geography) AS area_intersecao_m2
-         FROM intersecoes
+       areas AS (
+         SELECT cod_imovel, area_m2,
+           ST_Area(ST_Intersection(a_geom, b_geom)::geography) AS area_intersecao_m2
+         FROM candidatos
+         WHERE ST_Intersects(a_geom, b_geom)
        )
        SELECT
          cod_imovel AS "codImovel",
@@ -530,7 +635,8 @@ export class ImoveisService implements OnModuleInit {
            AS "percentualSobreposicao"
        FROM areas
        WHERE ROUND((area_intersecao_m2 / 10000.0)::numeric, 4) > 0.01
-       ORDER BY "areaSobreposicaoHa" DESC`,
+       ORDER BY "areaSobreposicaoHa" DESC, cod_imovel ASC
+       LIMIT ${MAX_SOBREPOSICOES}`,
       [codImovel],
     ) as Array<{
       codImovel: string;
@@ -711,6 +817,7 @@ export class ImoveisService implements OnModuleInit {
       if (minLon >= maxLon || minLat >= maxLat) {
         throw new BadRequestException('A bbox precisa ter minLon < maxLon e minLat < maxLat.');
       }
+      assertBboxArea(minLon, minLat, maxLon, maxLat);
       qb.andWhere(
         'ST_Intersects(i.geom, ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))',
         { minLon, minLat, maxLon, maxLat },
@@ -727,8 +834,9 @@ export class ImoveisService implements OnModuleInit {
     if (!codImovelAplicado && codImovel) {
       qb.andWhere('i.codImovel = :codImovel', { codImovel });
     } else if (!codImovelAplicado && filtros.busca?.trim()) {
-      qb.andWhere('LOWER(i.codImovel) LIKE LOWER(:busca)', {
-        busca: `%${filtros.busca.trim()}%`,
+      // Curingas digitados pelo usuário (%, _, \) são literais; só os % de contorno são curingas.
+      qb.andWhere("LOWER(i.codImovel) LIKE LOWER(:busca) ESCAPE '\\'", {
+        busca: `%${escapeLike(filtros.busca.trim())}%`,
       });
     }
     if (filtros.pequenoProdutor ||

@@ -36,6 +36,7 @@ describe('application bootstrap', () => {
       use: jest.fn(),
       enableCors: jest.fn(),
       useGlobalPipes: jest.fn(),
+      enableShutdownHooks: jest.fn(),
       listen: jest.fn().mockResolvedValue(undefined),
     };
     const createApp = jest.spyOn(NestFactory, 'create').mockResolvedValue(app as never);
@@ -46,27 +47,17 @@ describe('application bootstrap', () => {
     await bootstrap();
 
     expect(createApp).toHaveBeenCalledTimes(1);
-    expect(app.set).toHaveBeenCalledWith('trust proxy', 1);
+    expect(app.set).toHaveBeenCalledWith('trust proxy', false);
     expect(app.use).toHaveBeenCalledTimes(1);
-    expect(helmet).toHaveBeenCalledWith({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-          imgSrc: [
-            "'self'",
-            'data:',
-            'blob:',
-            'https://unpkg.com',
-            'https://*.tile.openstreetmap.org',
-            'https://*.tile.opentopomap.org',
-            'https://*.basemaps.cartocdn.com',
-            'https://server.arcgisonline.com',
-          ],
-        },
-      },
+    const estilos = jest.mocked(helmet).mock.calls.map((call) => {
+      const csp = (call[0] as { contentSecurityPolicy: { directives: Record<string, string[]> } })
+        .contentSecurityPolicy.directives;
+      expect(csp.scriptSrc).toEqual(["'self'"]);
+      expect(JSON.stringify(csp)).not.toContain('unpkg');
+      return csp.styleSrc;
     });
+    // portal sem unsafe-inline; somente a documentação Swagger aceita estilos inline
+    expect(estilos).toEqual([["'self'"], ["'self'", "'unsafe-inline'"]]);
     expect(app.enableCors).toHaveBeenCalledWith({
       origin: 'http://localhost:3000',
       exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
@@ -76,6 +67,7 @@ describe('application bootstrap', () => {
     }));
     expect(createDocument).toHaveBeenCalled();
     expect(setupSwagger).toHaveBeenCalledWith('api/docs', app, {});
+    expect(app.enableShutdownHooks).toHaveBeenCalledTimes(1);
     expect(app.listen).toHaveBeenCalledWith(3000, '0.0.0.0');
     expect(log).toHaveBeenCalledTimes(2);
   });
@@ -88,6 +80,7 @@ describe('application bootstrap', () => {
       use: jest.fn(),
       enableCors: jest.fn(),
       useGlobalPipes: jest.fn(),
+      enableShutdownHooks: jest.fn(),
       listen: jest.fn().mockResolvedValue(undefined),
     };
     jest.spyOn(NestFactory, 'create').mockResolvedValue(app as never);

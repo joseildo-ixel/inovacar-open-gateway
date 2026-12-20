@@ -67,7 +67,9 @@ describe('ImoveisService spatial data', () => {
 
       expect(warning).toHaveBeenCalledWith(expect.stringContaining('ingestão ignorada'));
       expect(repository.count).not.toHaveBeenCalled();
-      expect(repository.manager.query).not.toHaveBeenCalled();
+      // só a tentativa de ler o dicionário persistido; nenhuma escrita
+      expect(repository.manager.query).toHaveBeenCalledTimes(1);
+      expect(repository.manager.query.mock.calls[0][0]).toContain('FROM dicionario_dados');
     } finally {
       cwd.mockRestore();
       fs.rmSync(workingDirectory, { recursive: true, force: true });
@@ -81,15 +83,71 @@ describe('ImoveisService spatial data', () => {
 
     expect(repository.create).toHaveBeenCalledTimes(1919);
     expect(repository.save).toHaveBeenCalled();
-    expect(service.obterDicionario()).toHaveLength(13);
-    expect(repository.manager.query).toHaveBeenCalledTimes(4);
+    expect(await service.obterDicionario()).toHaveLength(13);
+    const consultas = repository.manager.query.mock.calls.map((call) => String(call[0]));
+    expect(consultas.filter((sql) => sql.includes('INSERT INTO dicionario_dados'))).toHaveLength(1);
     expect(cacheService.invalidateByPrefix.mock.calls).toContainEqual(['bbox:']);
     expect(cacheService.invalidateByPrefix.mock.calls).toContainEqual(['sobreposicoes:']);
-    expect(repository.manager.query.mock.calls[0][0]).toContain('ST_GeomFromWKB');
-    const importedCodes = repository.manager.query.mock.calls.flatMap((call) =>
+    const importacoes = repository.manager.query.mock.calls.filter((call) =>
+      String(call[0]).includes('ST_GeomFromWKB'),
+    );
+    expect(importacoes).toHaveLength(4);
+    const importedCodes = importacoes.flatMap((call) =>
       call[1].filter((_: unknown, index: number) => index % 2 === 0 && index < call[1].length - 1),
     );
     expect(importedCodes).toContain('PE-2610004-0421D88039B34EC39046266F49BF6C97');
+  });
+
+  describe('boot sem dependência do GeoPackage (S-11) e sem escrita (S-13)', () => {
+    const campo = { id: 1, name_column: 'cod_imovel', type_column: 'TEXT', description: 'Código', character_set: 'UTF-8', srid: null, created_date: null };
+    const banco = (incompleta: boolean) => async (sql: string) =>
+      sql.includes('FROM dicionario_dados') ? [campo] : sql.includes('AS incompleta') ? [{ incompleta }] : [];
+
+    afterEach(() => repository.manager.query.mockReset().mockResolvedValue([]));
+
+    it('com base completa, não lê o arquivo nem grava nada', async () => {
+      repository.manager.query.mockImplementation(banco(false));
+      const leitura = jest.spyOn(service as never, 'lerGeoPackage');
+
+      await service.onModuleInit();
+
+      expect(leitura).not.toHaveBeenCalled();
+      expect(repository.save).not.toHaveBeenCalled();
+      expect(await service.obterDicionario()).toEqual([campo]);
+      for (const [sql] of repository.manager.query.mock.calls) expect(sql).toMatch(/^\s*SELECT/);
+    });
+
+    it('com base incompleta, volta a executar o seed', async () => {
+      repository.manager.query.mockImplementation(banco(true));
+      const leitura = jest.spyOn(service as never, 'lerGeoPackage').mockResolvedValue(null as never);
+
+      await service.onModuleInit();
+
+      expect(leitura).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['42501', '25006'])('não derruba o boot quando o banco recusa a escrita (%s)', async (code) => {
+      jest.spyOn(service, 'executarSeed').mockRejectedValue(Object.assign(new Error('negado'), { code }));
+
+      await expect(service.onModuleInit()).resolves.toBeUndefined();
+    });
+
+    it('propaga qualquer outra falha do seed', async () => {
+      jest.spyOn(service, 'executarSeed').mockRejectedValue(new Error('arquivo corrompido'));
+
+      await expect(service.onModuleInit()).rejects.toThrow('arquivo corrompido');
+    });
+
+    it('serve o dicionário persistido mesmo com o seed automático desligado', async () => {
+      repository.manager.query.mockImplementation(banco(false));
+      process.env.AUTO_SEED_ON_BOOT = 'false';
+      try {
+        await service.onModuleInit();
+        expect(await service.obterDicionario()).toEqual([campo]);
+      } finally {
+        delete process.env.AUTO_SEED_ON_BOOT;
+      }
+    });
   });
 
   it('uses PostGIS intersection against an EPSG:4326 envelope', async () => {
@@ -148,13 +206,13 @@ describe('ImoveisService spatial data', () => {
     const result = await service.obterSobreposicoes('PE-TARGET');
 
     expect(repository.manager.query).toHaveBeenCalledWith(
-      expect.stringContaining('ST_Intersects(a.geom, b.geom)'),
+      expect.stringContaining('ST_Intersects(a_geom, b_geom)'),
       ['PE-TARGET'],
     );
     const sql = repository.manager.query.mock.calls[0][0] as string;
     expect(sql).toContain('ST_MakeValid(geom)');
-    expect(sql).toContain('ST_Intersection(a.geom, b.geom) AS geom');
-    expect(sql).toContain('ST_Area(geom::geography) AS area_intersecao_m2');
+    expect(sql).toContain('ST_Intersection(a_geom, b_geom)');
+    expect(sql).toContain('ST_Area(ST_Intersection(a_geom, b_geom)::geography) AS area_intersecao_m2');
     expect(sql).toContain('> 0.01');
     expect(sql).toContain('ORDER BY "areaSobreposicaoHa" DESC');
     expect(sql.match(/ST_Intersection/g)).toHaveLength(1);
@@ -170,6 +228,22 @@ describe('ImoveisService spatial data', () => {
       expect.objectContaining({ totalSobreposicoes: 1 }),
       300,
     );
+  });
+
+  it('S-03: pré-filtra candidatos pelo índice GiST (&&) e limita o número de sobreposições', async () => {
+    repository.findOne.mockResolvedValue({ codImovel: 'PE-TARGET' });
+    repository.manager.query.mockResolvedValue([]);
+
+    await service.obterSobreposicoes('PE-TARGET');
+
+    const sql = repository.manager.query.mock.calls[0][0] as string;
+    expect(sql).toContain('b.geom && a.geom');
+    // Nenhuma função envolvendo a coluna geom dentro do JOIN: impediria o uso do índice.
+    const joinClause = sql.slice(sql.indexOf('JOIN imoveis_car b'), sql.indexOf('areas AS'));
+    expect(joinClause).not.toMatch(/ST_\w+\(\s*b\.geom/);
+    // Sem varredura da tabela inteira aplicando ST_MakeValid em todos os candidatos.
+    expect(sql).not.toMatch(/FROM imoveis_car\s+WHERE geom IS NOT NULL\s*\)/);
+    expect(sql).toMatch(/LIMIT 100$/);
   });
 
   it('returns 404 for an unknown property without querying PostGIS', async () => {
@@ -235,7 +309,7 @@ describe('ImoveisService spatial data', () => {
       ['LOWER(i.municipio) = LOWER(:municipio)', { municipio: 'Palmares' }],
       ['i.indStatus = :status', { status: 'AT' }],
       ['i.indTipo = :tipo', { tipo: 'IRU' }],
-      ['LOWER(i.codImovel) LIKE LOWER(:busca)', { busca: '%FILTERED%' }],
+      ["LOWER(i.codImovel) LIKE LOWER(:busca) ESCAPE '\\'", { busca: '%FILTERED%' }],
       ['i.modulosFiscais <= :maxModulos', { maxModulos: 4 }],
     ]);
     expect(queryBuilder.skip).toHaveBeenCalledWith(20);
@@ -250,7 +324,7 @@ describe('ImoveisService spatial data', () => {
     expect(result.data[0].classificacaoFundiaria).toBe('PEQUENA_PROPRIEDADE_ATE_4_MF');
     expect(result.sourceCache).toBe('POSTGIS_DB');
     expect(cacheService.set).toHaveBeenCalledWith(
-      expect.stringContaining('imoveis:Palmares:at:iru:FILTERED:true:3:10'),
+      expect.stringMatching(/^imoveis:[0-9a-f]{32}$/),
       expect.any(Object),
       120,
     );

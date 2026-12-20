@@ -4,25 +4,21 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
+import type { NextFunction, Request, Response } from 'express';
+import { resolveTrustProxy } from './trust-proxy';
+import { stableEtag } from './http-cache';
 
-export async function bootstrap() {
-  if (process.env.NODE_ENV === 'production' && !process.env.AUDIT_IP_SALT?.trim()) {
-    throw new Error('AUDIT_IP_SALT é obrigatório em ambiente de produção');
-  }
-
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  app.set('trust proxy', 1);
-  app.use(helmet({
+const securityHeaders = (styleSrc: string[]) =>
+  helmet({
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://unpkg.com'],
+        scriptSrc: ["'self'"],
+        styleSrc,
         imgSrc: [
           "'self'",
           'data:',
           'blob:',
-          'https://unpkg.com',
           'https://*.tile.openstreetmap.org',
           'https://*.tile.opentopomap.org',
           'https://*.basemaps.cartocdn.com',
@@ -30,7 +26,17 @@ export async function bootstrap() {
         ],
       },
     },
-  }));
+  });
+
+/** Configuração de segurança e transporte compartilhada entre produção e testes. */
+export function configureApp(app: NestExpressApplication): void {
+  app.set('trust proxy', resolveTrustProxy(process.env.TRUST_PROXY));
+  app.set('etag', stableEtag);
+  // S-17: o portal não usa nada inline nem de CDN. Só o Swagger UI precisa de estilos inline.
+  const portalHeaders = securityHeaders(["'self'"]);
+  const docsHeaders = securityHeaders(["'self'", "'unsafe-inline'"]);
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    (req.path?.toLowerCase().startsWith('/api/docs') ? docsHeaders : portalHeaders)(req, res, next));
   app.enableCors({
     origin: process.env.CORS_ORIGIN || 'http://localhost:3000',
     exposedHeaders: ['X-Cache', 'X-Truncated', 'X-Total-Count'],
@@ -40,6 +46,16 @@ export async function bootstrap() {
     whitelist: true,
     forbidNonWhitelisted: true,
   }));
+}
+
+export async function bootstrap() {
+  if (process.env.NODE_ENV === 'production' && !process.env.AUDIT_IP_SALT?.trim()) {
+    throw new Error('AUDIT_IP_SALT é obrigatório em ambiente de produção');
+  }
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  configureApp(app);
+  app.enableShutdownHooks(); // SIGTERM encerra pool do banco, Redis e conexões em andamento
 
   const config = new DocumentBuilder()
     .setTitle('InovaCAR Open Gateway API')
@@ -47,6 +63,7 @@ export async function bootstrap() {
       'API pública granular e dicionário de dados interativo do Cadastro Ambiental Rural (CAR), em conformidade com a LGPD e padrões e-PING.',
     )
     .setVersion('1.0.0')
+    .addApiKey({ type: 'apiKey', name: 'X-API-Key', in: 'header', description: 'Opcional. Chave pessoal (perfil pesquisador, instituicao_financeira ou administrador) com cota maior. Sem chave, o acesso anônimo continua disponível.' }, 'api-key')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
