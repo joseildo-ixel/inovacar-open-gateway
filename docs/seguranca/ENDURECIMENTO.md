@@ -90,8 +90,8 @@ padrões, não uma garantia. IP em HMAC é **pseudonimização**, não anonimiza
 - `DB_SSL=true` liga o TLS e verifica certificado e nome do servidor. Valores diferentes de `true`/`false` impedem a
   inicialização. Em `NODE_ENV=production`, `DB_SSL_REJECT_UNAUTHORIZED=false` é recusado.
 - Autoridade certificadora própria: `NODE_EXTRA_CA_CERTS=/caminho/ca.pem`. O Neon usa autoridade pública e não precisa.
-- Nos scripts, `sslmode` da `DATABASE_URL` tem precedência; sem ele, vale `DB_SSL`. `sslmode=no-verify` é recusado.
-  Prefira `sslmode=verify-full`: o driver avisa que, na próxima versão maior, `require` deixará de verificar.
+- Nos scripts com `DATABASE_URL`, o TLS é definido pelo `sslmode` da URL (`DB_SSL` é ignorado). Sem `sslmode` não há
+  TLS. `sslmode=no-verify` é recusado. Prefira `sslmode=verify-full`: o driver avisa que, na próxima versão maior, `require` deixará de verificar.
 - `db:migrate`, `db:app-user` e `apikey` imprimem o banco de destino (sem credenciais) e recusam `DATABASE_URL` junto
   com `DB_HOST`. Confira a linha "Banco de destino" antes de qualquer operação.
 

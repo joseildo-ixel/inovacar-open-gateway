@@ -18,8 +18,7 @@ export function adminClientConfig(
       throw new Error('DATABASE_URL com sslmode=no-verify não é aceito: o certificado do banco precisa ser verificado.');
     }
     log(`Banco de destino: ${describeUrl(env.DATABASE_URL)}`);
-    // sslmode da URL tem precedência; sem ele, DB_SSL vale também aqui
-    return { connectionString: env.DATABASE_URL, ...(env.DB_SSL ? { ssl: databaseSsl(env) } : {}) };
+    return { connectionString: env.DATABASE_URL };
   }
   const config = {
     host: env.DB_HOST || 'localhost',
