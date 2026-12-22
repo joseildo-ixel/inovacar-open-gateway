@@ -3,62 +3,217 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>InovaCAR Open Gateway</title>
-  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
-  <script src="/vendor/leaflet/leaflet.js"></script>
+  <meta name="theme-color" content="#1E4D3A" />
+  <title>ConsultaCAR Palmares • PE</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <header>
-    <div><h1>InovaCAR Open Gateway</h1><div class="subtitle">Dados abertos cadastrais — Palmares/PE</div></div>
-    <div class="filters">
-      <a class="btn" href="/api/docs" target="_blank">Swagger</a>
-      <button id="exportGeo" type="button">Exportar GeoJSON</button>
-      <button id="exportCsv" type="button">Exportar CSV</button>
-    </div>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="topo">
+    <a class="marca" href="#/inicio" aria-label="ConsultaCAR Palmares, Pernambuco: página inicial">
+      <span class="marca-nome">ConsultaCAR</span>
+      <span class="marca-local">Palmares • PE</span>
+    </a>
+    <nav class="topo-nav" aria-label="Atalhos">
+      <a class="topo-link" href="#/ajuda">Ajuda e preferências</a>
+      <a class="topo-link" href="#/prefeitura">Prefeitura e dados</a>
+    </nav>
   </header>
 
-  <main class="container">
-    <section class="grid" aria-label="Telemetria">
-      <div class="card"><h3>X-Cache</h3><div class="value" id="cache">-</div></div>
-      <div class="card"><h3>Tempo de resposta</h3><div class="value" id="responseTime">- ms</div></div>
-      <div class="card"><h3>Health PostgreSQL / Redis</h3><div class="value" id="health">-</div></div>
-      <div class="card"><h3>Cache Redis</h3><div class="value" id="cacheStats">0 / 0 / 0</div></div>
+  <main id="conteudo" class="conteudo">
+    <div id="aviso-global" class="aviso" role="status" aria-live="polite" hidden></div>
+
+    <!-- Tela 1: início -->
+    <section class="tela" id="tela-inicio" data-tela="inicio" aria-labelledby="titulo-inicio">
+      <h1 id="titulo-inicio" tabindex="-1">Como você quer encontrar seu imóvel?</h1>
+      <p class="lead">Consulta pública do Cadastro Ambiental Rural (CAR). Não pedimos CPF nem dados pessoais.</p>
+      <div class="cartoes">
+        <a class="cartao" href="#/codigo">
+          <span class="cartao-titulo">Tenho o código do CAR</span>
+          <span class="cartao-texto">Digite ou cole o código que está no recibo de inscrição.</span>
+        </a>
+        <a class="cartao" href="#/localizacao">
+          <span class="cartao-titulo">Não tenho o código</span>
+          <span class="cartao-texto">Procure o imóvel no mapa ou em uma lista.</span>
+        </a>
+      </div>
+      <div class="acoes-secundarias">
+        <a class="botao botao-secundario" href="#/ajuda">Ajuda</a>
+        <a class="botao botao-secundario" href="#/prefeitura">Prefeitura e dados</a>
+      </div>
     </section>
 
-    <section class="card filter-card">
-      <div class="filters">
-        <select id="statusFilter" aria-label="Status cadastral">
-          <option value="">Todos os status</option><option value="AT">AT - Ativo</option><option value="PE">PE - Pendente</option><option value="SU">SU - Suspenso</option><option value="CA">CA - Cancelado</option>
+    <!-- Tela 2: código -->
+    <section class="tela" id="tela-codigo" data-tela="codigo" aria-labelledby="titulo-codigo" hidden>
+      <h1 id="titulo-codigo" tabindex="-1">Digite o código do CAR</h1>
+      <form id="form-codigo" class="formulario" novalidate>
+        <label for="campo-codigo">Código do imóvel (recibo de inscrição)</label>
+        <p id="dica-codigo" class="dica">Use letras, números, hífen, ponto ou sublinhado. Espaços e quebras de linha do texto colado são removidos.</p>
+        <textarea id="campo-codigo" name="codigo" rows="2" maxlength="300" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="dica-codigo erro-codigo"></textarea>
+        <p id="erro-codigo" class="erro-campo" role="alert" hidden></p>
+        <div class="acoes">
+          <button type="submit" class="botao" id="botao-buscar-codigo">Buscar</button>
+          <button type="button" class="botao botao-secundario" data-voltar>Voltar</button>
+        </div>
+      </form>
+      <div id="estado-codigo" class="estado" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- Tela 3: localização -->
+    <section class="tela" id="tela-localizacao" data-tela="localizacao" aria-labelledby="titulo-localizacao" hidden>
+      <h1 id="titulo-localizacao" tabindex="-1">Usar sua localização?</h1>
+      <p class="lead">Se você estiver no imóvel ou perto dele, a localização ajuda a mostrar os imóveis próximos. Ela só é pedida quando você tocar no botão e não fica gravada.</p>
+      <div class="acoes acoes-coluna">
+        <button type="button" class="botao" id="botao-usar-localizacao">Usar minha localização</button>
+        <button type="button" class="botao botao-secundario" id="botao-sem-localizacao">Continuar sem localização</button>
+        <button type="button" class="botao botao-secundario" data-voltar>Voltar</button>
+      </div>
+      <div id="estado-localizacao" class="estado" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- Tela 4: mapa e lista -->
+    <section class="tela" id="tela-mapa" data-tela="mapa" aria-labelledby="titulo-mapa" hidden>
+      <h1 id="titulo-mapa" tabindex="-1">Encontre seu imóvel</h1>
+      <div id="bloco-mapa" class="bloco-mapa" hidden>
+        <div id="mapa" class="mapa" role="region" aria-label="Mapa dos imóveis"></div>
+        <div class="acoes">
+          <button type="button" class="botao" id="botao-buscar-area">Buscar nesta área do mapa</button>
+        </div>
+      </div>
+      <p id="aviso-sem-mapa" class="dica" hidden></p>
+      <form id="form-lista" class="formulario formulario-linha" novalidate>
+        <label for="campo-parte-codigo">Procurar por parte do código (opcional)</label>
+        <div class="linha">
+          <input id="campo-parte-codigo" type="text" maxlength="100" autocomplete="off" spellcheck="false" />
+          <button type="submit" class="botao">Procurar na lista</button>
+        </div>
+      </form>
+      <div id="estado-lista" class="estado" role="status" aria-live="polite"></div>
+      <ul id="lista-imoveis" class="lista" aria-label="Imóveis encontrados"></ul>
+      <div class="paginacao" id="paginacao-lista" hidden>
+        <button type="button" class="botao botao-secundario" id="lista-anterior">Anterior</button>
+        <span id="lista-pagina" aria-live="polite"></span>
+        <button type="button" class="botao botao-secundario" id="lista-proxima">Próxima</button>
+      </div>
+      <div id="detalhe-imovel" class="detalhe" tabindex="-1" hidden></div>
+      <div class="acoes">
+        <button type="button" class="botao botao-secundario" data-voltar>Voltar</button>
+      </div>
+    </section>
+
+    <!-- Tela 5: resultado -->
+    <section class="tela" id="tela-resultado" data-tela="resultado" aria-labelledby="titulo-resultado" hidden>
+      <h1 id="titulo-resultado" tabindex="-1">Resultado da consulta</h1>
+      <div id="estado-resultado" class="estado" role="status" aria-live="polite"></div>
+      <article id="resultado" class="resultado" hidden>
+        <dl class="dados" id="resultado-dados"></dl>
+        <div class="orientacao" id="resultado-orientacao"></div>
+        <p class="nota" id="resultado-nota"></p>
+        <div class="acoes acoes-resultado nao-imprimir">
+          <button type="button" class="botao" id="botao-ouvir" hidden>Ouvir em voz alta</button>
+          <button type="button" class="botao botao-secundario" id="botao-parar-voz" hidden>Parar leitura</button>
+          <button type="button" class="botao botao-secundario" id="botao-imprimir">Imprimir / salvar em PDF</button>
+          <a class="botao botao-secundario" href="https://www.car.gov.br/" target="_blank" rel="noopener noreferrer">Abrir o site oficial do CAR/SICAR</a>
+        </div>
+        <p class="dica nao-imprimir">“Imprimir / salvar em PDF” guarda uma cópia desta consulta no seu aparelho. Não é documento oficial nem recibo do SICAR.</p>
+      </article>
+      <div class="acoes nao-imprimir">
+        <button type="button" class="botao botao-secundario" data-voltar>Voltar</button>
+        <a class="botao botao-secundario" href="#/inicio">Nova consulta</a>
+      </div>
+    </section>
+
+    <!-- Tela 6: ajuda e preferências -->
+    <section class="tela" id="tela-ajuda" data-tela="ajuda" aria-labelledby="titulo-ajuda" hidden>
+      <h1 id="titulo-ajuda" tabindex="-1">Ajuda e preferências</h1>
+      <fieldset class="preferencias">
+        <legend>Preferências (ficam salvas só neste aparelho)</legend>
+        <div class="pref">
+          <span id="rotulo-texto">Tamanho do texto</span>
+          <div class="linha" role="group" aria-labelledby="rotulo-texto">
+            <button type="button" class="botao botao-secundario" data-texto="normal" aria-pressed="false">Normal</button>
+            <button type="button" class="botao botao-secundario" data-texto="grande" aria-pressed="false">Grande</button>
+            <button type="button" class="botao botao-secundario" data-texto="maior" aria-pressed="false">Muito grande</button>
+          </div>
+        </div>
+        <label class="pref pref-check"><input type="checkbox" id="pref-contraste" /> Alto contraste</label>
+        <label class="pref pref-check"><input type="checkbox" id="pref-leve" /> Internet lenta: não carregar o mapa (usar só a lista)</label>
+        <label class="pref pref-check" id="linha-pref-voz"><input type="checkbox" id="pref-voz" /> Ler o resultado em voz alta automaticamente</label>
+        <p id="aviso-voz" class="dica" hidden>Este navegador não oferece leitura em voz alta.</p>
+      </fieldset>
+      <div class="ajuda-texto">
+        <h2>Como consultar</h2>
+        <ul>
+          <li><strong>Tenho o código:</strong> o código está no recibo de inscrição do CAR. Você pode copiar e colar.</li>
+          <li><strong>Não tenho o código:</strong> use o mapa ou a lista. A localização é opcional.</li>
+          <li>Esta consulta usa a base pública do SICAR para Palmares e não pede CPF nem nome.</li>
+        </ul>
+        <h2>Sem internet</h2>
+        <p>Um PDF que você já salvou com “Imprimir / salvar em PDF” fica no seu aparelho e pode ser aberto sem internet. Para uma nova consulta é preciso estar conectado.</p>
+        <h2>Importante</h2>
+        <p>O resultado é informativo. Não substitui documento oficial, análise do órgão ambiental nem análise de crédito.</p>
+      </div>
+      <div class="acoes">
+        <button type="button" class="botao botao-secundario" data-voltar>Voltar</button>
+      </div>
+    </section>
+
+    <!-- Tela 7: prefeitura e dados -->
+    <section class="tela" id="tela-prefeitura" data-tela="prefeitura" aria-labelledby="titulo-prefeitura" hidden>
+      <h1 id="titulo-prefeitura" tabindex="-1">Prefeitura e dados</h1>
+      <h2>Indicadores da base</h2>
+      <div id="estado-indicadores" class="estado" role="status" aria-live="polite"></div>
+      <div id="indicadores" class="indicadores"></div>
+      <p id="fonte-indicadores" class="nota"></p>
+
+      <h2>Seleção e exportação</h2>
+      <form id="form-exportar" class="formulario" novalidate>
+        <fieldset>
+          <legend>Recorte territorial</legend>
+          <label class="pref-check"><input type="radio" name="recorte" value="municipio" checked /> Todo o município (Palmares)</label>
+          <label class="pref-check"><input type="radio" name="recorte" value="mapa" id="recorte-mapa" /> Área visível no mapa da tela “Encontre seu imóvel”</label>
+          <p id="aviso-recorte" class="dica"></p>
+        </fieldset>
+        <label for="export-status">Situação cadastral</label>
+        <select id="export-status">
+          <option value="">Todas</option>
+          <option value="AT">Ativo</option>
+          <option value="PE">Pendente</option>
+          <option value="SU">Suspenso</option>
+          <option value="CA">Cancelado</option>
         </select>
-        <select id="tipoFilter" aria-label="Tipo"><option value="">Todos os tipos</option><option value="IRU">IRU</option><option value="AST">AST</option><option value="PCT">PCT</option></select>
-        <select id="classificacaoFilter" aria-label="Classificação fundiária">
-          <option value="">Todas as classificações</option>
+        <label for="export-area">Área em módulos fiscais (MF)</label>
+        <select id="export-area">
+          <option value="">Todas</option>
           <option value="PEQUENA_PROPRIEDADE_ATE_4_MF">Até 4 MF (critério fundiário preliminar)</option>
           <option value="ACIMA_DE_4_MF">Acima de 4 MF</option>
         </select>
-        <input id="buscaFilter" placeholder="Buscar código CAR" />
-        <button id="buscar" type="button">Buscar</button>
-      </div>
-      <div id="status" role="status" aria-live="polite"></div>
-    </section>
+        <div class="acoes">
+          <button type="button" class="botao" id="exportar-csv">Baixar CSV da seleção</button>
+          <button type="button" class="botao" id="exportar-geojson">Baixar GeoJSON da seleção</button>
+        </div>
+        <p class="dica">Cada arquivo traz no máximo 500 imóveis por vez.</p>
+      </form>
+      <div id="estado-exportar" class="estado" role="status" aria-live="polite"></div>
 
-    <div id="map"></div>
-
-    <section class="card">
-      <div class="table-scroll">
-        <table><thead><tr><th>Código CAR</th><th>Município</th><th>Área (ha)</th><th>MF</th><th>Status</th><th>Condição</th></tr></thead><tbody id="tbody"></tbody></table>
+      <h2>Documentação</h2>
+      <div class="acoes">
+        <a class="botao botao-secundario" href="/api/docs" target="_blank" rel="noopener">Documentação da API (Swagger)</a>
+        <button type="button" class="botao botao-secundario" id="botao-dicionario" aria-expanded="false" aria-controls="dicionario">Ver dicionário de dados</button>
+        <button type="button" class="botao botao-secundario" id="botao-saude">Verificar situação do serviço</button>
       </div>
-      <div class="pagination">
-        <button class="secondary" id="prev" type="button">Anterior</button>
-        <span id="pageInfo">Página 1</span>
-        <button class="secondary" id="next" type="button">Próxima</button>
+      <div id="estado-doc" class="estado" role="status" aria-live="polite"></div>
+      <div id="dicionario" class="tabela-rolagem" hidden></div>
+      <div class="acoes">
+        <button type="button" class="botao botao-secundario" data-voltar>Voltar</button>
       </div>
     </section>
-    <footer class="privacy-notice">
-      Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), disponibilizados conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos. Pareceres e enquadramentos por módulos fiscais têm caráter estritamente indicativo e não substituem análise jurídica, ambiental ou bancária oficial (PRONAF).
-    </footer>
   </main>
+
+  <footer class="rodape nao-imprimir">
+    Dados públicos cadastrais não pessoais (sem titularidade, CPF/CNPJ ou endereço residencial), conforme a Lei nº 13.709/2018 (LGPD) e a Política de Dados Abertos. Resultados informativos, sem valor de certidão.
+  </footer>
 
   <script src="/app.js"></script>
 </body>
